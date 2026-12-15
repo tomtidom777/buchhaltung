@@ -15,6 +15,8 @@ Die App läuft danach ohne Fenster im Hintergrund, bis der PC ausgeht. `start.ba
 - `npm test`: spielt den ganzen Ablauf mit einem leeren Testordner durch
 - `npm run dev`: Entwicklung mit automatischem Neuladen
 
+Guthaben sind Einnahmen mit `credit_customer_id` (im Voraus bezahlt). Abzüge für erledigte Arbeit stehen in `credit_uses` und bewegen kein Geld. Der Server lässt ein Guthaben nie unter null fallen.
+
 Beträge werden als ganze Cent gespeichert. Abgeschlossene Rechnungen und ihre PDFs ändern sich nie mehr, sie können nur storniert werden.
 
 ## Daten und Backups

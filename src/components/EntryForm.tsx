@@ -5,6 +5,8 @@ import { api, errorText, pdfUrl, scanFile, type Attachment, type Entry, type Sca
 import { centsToInput, formatDate, formatEuro, isoToday, parseCents } from '../lib/money';
 import { ErrorText, Field, Modal, RECEIPT_TYPES, ScanStatus, scanError, UploadButton, useObjectUrl } from './ui';
 
+const NEW_CUSTOMER = 'new';
+
 /** Wie in server/lib/upload.js */
 const MAX_FILES = 10;
 
@@ -30,6 +32,9 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
   const [description, setDescription] = useState(initial.description ?? '');
   const [note, setNote] = useState(initial.note ?? '');
   const [invoiceId, setInvoiceId] = useState(initial.invoice_id ?? '');
+  const [isCredit, setIsCredit] = useState(Boolean(initial.credit_customer_id));
+  const [creditCustomer, setCreditCustomer] = useState(initial.credit_customer_id ?? (data.customers.length ? '' : NEW_CUSTOMER));
+  const [newCustomer, setNewCustomer] = useState('');
   const [existing, setExisting] = useState<Attachment[]>(initial.attachments ?? []);
   const [removed, setRemoved] = useState<string[]>([]);
   const [files, setFiles] = useState<File[]>(file ? [file] : []);
@@ -48,6 +53,13 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
     if (!invoice) return;
     if (!amount && invoice.gross > invoice.paid) setAmount(centsToInput(invoice.gross - invoice.paid));
     if (!description) setDescription(`Rechnung ${invoice.number}, ${invoice.customer_name}`);
+  };
+
+  const toggleCredit = (on: boolean) => {
+    setIsCredit(on);
+    // Gehört eine Rechnung dazu, ist der Kunde schon klar.
+    const known = invoices.find((i) => i.id === invoiceId)?.customer_id;
+    if (on && !creditCustomer && data.customers.some((c) => c.id === known)) setCreditCustomer(known!);
   };
 
   /** Füllt nur Felder, die noch leer oder unberührt sind. */
@@ -89,8 +101,14 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
     if (!cents || cents <= 0) return setError('Bitte einen Betrag eingeben, zum Beispiel 49,90.');
     setBusy(true);
     setError('');
-    const body = { type, date, amount: cents, description, note, invoice_id: type === 'in' ? invoiceId || null : null };
     try {
+      let creditId = type === 'in' && isCredit ? creditCustomer : null;
+      if (creditId === NEW_CUSTOMER) {
+        creditId = (await api<{ id: string }>('POST', '/customers', { name: newCustomer })).id;
+        setCreditCustomer(creditId);
+        await reload();
+      }
+      const body = { type, date, amount: cents, description, note, invoice_id: type === 'in' ? invoiceId || null : null, credit_customer_id: creditId };
       let entryId = id;
       if (entryId) await api('PUT', `/entries/${entryId}`, body);
       else {
@@ -168,6 +186,27 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
             </Field>
             {invoiceId && (
               <a className="btn-secondary !px-3" href={pdfUrl(invoiceId)} target="_blank" rel="noreferrer" aria-label="Rechnung öffnen"><ExternalLink className="h-4 w-4" /></a>
+            )}
+          </div>
+        )}
+
+        {type === 'in' && (
+          <div className="space-y-3 rounded-lg border border-white/10 p-3.5">
+            <label className="flex items-start gap-2.5 text-sm">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-stone-200" checked={isCredit} onChange={(e) => toggleCredit(e.target.checked)} />
+              <span>Als Guthaben<span className="mt-0.5 block text-xs text-stone-400">Im Voraus bezahlt, die Arbeit kommt noch.</span></span>
+            </label>
+            {isCredit && (
+              <Field label="Guthaben von">
+                <select className="input" required value={creditCustomer} onChange={(e) => setCreditCustomer(e.target.value)}>
+                  <option value="" disabled>Bitte wählen</option>
+                  {data.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  <option value={NEW_CUSTOMER}>Neue Person …</option>
+                </select>
+              </Field>
+            )}
+            {isCredit && creditCustomer === NEW_CUSTOMER && (
+              <Field label="Name der neuen Person"><input className="input" required maxLength={200} value={newCustomer} onChange={(e) => setNewCustomer(e.target.value)} /></Field>
             )}
           </div>
         )}

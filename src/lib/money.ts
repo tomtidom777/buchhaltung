@@ -1,4 +1,4 @@
-export { daysBetween, formatDate, formatEuro, formatNumber, lineTotal, sumOf, totals } from '../../shared/calc.js';
+export { creditBalance, daysBetween, formatDate, formatEuro, formatNumber, lineTotal, sumOf, totals } from '../../shared/calc.js';
 
 /** Liest deutsche Zahlen: „1.234,56“, „1234,5“, „12.50“. Punkt vor genau drei Ziffern gilt als Tausenderpunkt. */
 export function parseNumber(input: string, decimals = 2): number | null {

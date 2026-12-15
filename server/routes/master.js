@@ -2,7 +2,7 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { db, getSettings } from '../db.js';
-import { bad, integer, notFound, text, wrap } from '../lib/http.js';
+import { bad, HttpError, integer, notFound, text, wrap } from '../lib/http.js';
 
 const router = Router();
 
@@ -54,8 +54,13 @@ router.put('/customers/:id', wrap((req, res) => {
   res.json({ ok: true });
 }));
 router.delete('/customers/:id', wrap((req, res) => {
+  const { id } = req.params;
+  if (db.prepare(`SELECT 1 FROM entries WHERE credit_customer_id = ? AND deleted_at IS NULL
+    UNION ALL SELECT 1 FROM credit_uses WHERE customer_id = ? AND deleted_at IS NULL`).get(id, id)) {
+    throw new HttpError(409, 'Zu diesem Kunden gibt es Guthaben-Buchungen. Er kann deshalb nicht gelöscht werden.');
+  }
   const { changes } = db.prepare('UPDATE customers SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL')
-    .run(new Date().toISOString(), req.params.id);
+    .run(new Date().toISOString(), id);
   if (!changes) throw notFound();
   res.json({ ok: true });
 }));

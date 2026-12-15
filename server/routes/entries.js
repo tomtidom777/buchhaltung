@@ -6,6 +6,7 @@ import path from 'node:path';
 import { db, transaction } from '../db.js';
 import { env } from '../env.js';
 import { bad, integer, isoDate, notFound, text, wrap } from '../lib/http.js';
+import { checkCredit, creditCustomer } from './credits.js';
 import { detectType, fileName, upload } from '../lib/upload.js';
 
 const router = Router();
@@ -19,6 +20,7 @@ function parseEntry(b = {}) {
     if (b.type !== 'in') throw bad('Eigene Rechnungen lassen sich nur mit Einnahmen verknüpfen.');
     invoiceId = String(invoiceId);
   }
+  if (b.credit_customer_id && b.type !== 'in') throw bad('Guthaben entsteht nur durch Einnahmen.');
   return [
     b.type,
     isoDate(b.date, 'Datum'),
@@ -26,8 +28,18 @@ function parseEntry(b = {}) {
     text(b.description, 'Beschreibung', { required: true, max: 300 }),
     text(b.note, 'Notiz'),
     invoiceId,
+    b.credit_customer_id ? creditCustomer(b.credit_customer_id) : null,
   ];
 }
+
+/** Ändert eine Buchung und prüft die Guthaben davor und danach. Passt etwas nicht, bleibt alles beim Alten. */
+const change = (id, sql, ...values) => transaction(() => {
+  const creditOf = () => db.prepare('SELECT credit_customer_id AS id FROM entries WHERE id = ?').get(id)?.id;
+  const before = creditOf();
+  const { changes } = db.prepare(sql).run(...values, id);
+  if (!changes) throw notFound();
+  for (const customer of new Set([before, creditOf()])) checkCredit(customer);
+});
 
 router.get('/entries', (_req, res) => {
   const attachments = Map.groupBy(
@@ -35,8 +47,9 @@ router.get('/entries', (_req, res) => {
     (a) => a.entry_id,
   );
   const rows = db.prepare(`
-    SELECT e.id, e.type, e.date, e.amount, e.description, e.note, e.invoice_id, i.number AS invoice_number
-    FROM entries e LEFT JOIN invoices i ON i.id = e.invoice_id
+    SELECT e.id, e.type, e.date, e.amount, e.description, e.note, e.invoice_id, i.number AS invoice_number,
+      e.credit_customer_id, c.name AS credit_customer_name
+    FROM entries e LEFT JOIN invoices i ON i.id = e.invoice_id LEFT JOIN customers c ON c.id = e.credit_customer_id
     WHERE e.deleted_at IS NULL ORDER BY e.date DESC, e.created_at DESC`).all();
   res.json(rows.map((e) => ({ ...e, attachments: attachments.get(e.id) ?? [] })));
 });
@@ -44,28 +57,24 @@ router.get('/entries', (_req, res) => {
 router.post('/entries', wrap((req, res) => {
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
-  db.prepare(`INSERT INTO entries (type, date, amount, description, note, invoice_id, id, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(...parseEntry(req.body), id, now, now);
+  db.prepare(`INSERT INTO entries (type, date, amount, description, note, invoice_id, credit_customer_id, id, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(...parseEntry(req.body), id, now, now);
   res.status(201).json({ id });
 }));
 
 router.put('/entries/:id', wrap((req, res) => {
-  const { changes } = db.prepare(`UPDATE entries SET type = ?, date = ?, amount = ?, description = ?, note = ?, invoice_id = ?, updated_at = ?
-    WHERE id = ? AND deleted_at IS NULL`).run(...parseEntry(req.body), new Date().toISOString(), req.params.id);
-  if (!changes) throw notFound();
+  change(req.params.id, `UPDATE entries SET type = ?, date = ?, amount = ?, description = ?, note = ?, invoice_id = ?, credit_customer_id = ?, updated_at = ?
+    WHERE id = ? AND deleted_at IS NULL`, ...parseEntry(req.body), new Date().toISOString());
   res.json({ ok: true });
 }));
 
 router.delete('/entries/:id', wrap((req, res) => {
-  const { changes } = db.prepare('UPDATE entries SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL')
-    .run(new Date().toISOString(), req.params.id);
-  if (!changes) throw notFound();
+  change(req.params.id, 'UPDATE entries SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL', new Date().toISOString());
   res.json({ ok: true });
 }));
 
 router.post('/entries/:id/restore', wrap((req, res) => {
-  const { changes } = db.prepare('UPDATE entries SET deleted_at = NULL WHERE id = ?').run(req.params.id);
-  if (!changes) throw notFound();
+  change(req.params.id, 'UPDATE entries SET deleted_at = NULL WHERE id = ?');
   res.json({ ok: true });
 }));
 

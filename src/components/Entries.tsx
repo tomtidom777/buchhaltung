@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { FileDown, FileText, Paperclip, Plus, ScanLine, Search } from 'lucide-react';
+import { ChevronRight, FileDown, FileText, Hourglass, Paperclip, Plus, ScanLine, Search } from 'lucide-react';
 import type { PageProps } from '../App';
 import type { Entry } from '../lib/api';
-import { formatDate, formatEuro, sumOf } from '../lib/money';
+import { creditBalance, formatDate, formatEuro, sumOf } from '../lib/money';
 import { Empty, RECEIPT_TYPES, UploadButton } from './ui';
+import Credits from './Credits';
 import ImportForm from './ImportForm';
 import EntryDetail from './EntryDetail';
 import ReportDialog from './ReportDialog';
@@ -12,25 +13,27 @@ import EntryForm, { type EntryDraft } from './EntryForm';
 const FILTERS = [['all', 'Alle'], ['in', 'Einnahmen'], ['out', 'Ausgaben']] as const;
 
 export default function Entries(props: PageProps) {
-  const { entries, settings } = props.data;
+  const { entries, creditUses, settings } = props.data;
   const [filter, setFilter] = useState<'all' | 'in' | 'out'>('all');
   const [year, setYear] = useState('');
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<Entry | EntryDraft | null>(null);
   const [viewingId, setViewingId] = useState<string | null>(null);
   const [reporting, setReporting] = useState(false);
+  const [showCredits, setShowCredits] = useState(false);
   const viewing = entries.find((e) => e.id === viewingId);
   const [receipts, setReceipts] = useState<{ files: File[]; index: number; own?: boolean } | null>(null);
   const nextReceipt = () => setReceipts((r) => (r && r.index + 1 < r.files.length ? { files: r.files, index: r.index + 1 } : null));
   const position = receipts && receipts.files.length > 1 ? ` (${receipts.index + 1} von ${receipts.files.length})` : '';
 
   const balance = settings.opening_balance + sumOf(entries, 'in') - sumOf(entries, 'out');
+  const credit = creditBalance(entries, creditUses);
   const years = useMemo(() => [...new Set(entries.map((e) => e.date.slice(0, 4)))].sort().reverse(), [entries]);
   const inYear = entries.filter((e) => !year || e.date.startsWith(year));
   const needle = query.trim().toLowerCase();
   const shown = inYear.filter((e) => {
     if (filter !== 'all' && e.type !== filter) return false;
-    const haystack = [e.description, e.note, e.invoice_number ?? '', formatEuro(e.amount), ...e.attachments.map((a) => a.name)];
+    const haystack = [e.description, e.note, e.invoice_number ?? '', e.credit_customer_name ?? '', formatEuro(e.amount), ...e.attachments.map((a) => a.name)];
     return !needle || haystack.join(' ').replace(/\u00a0/g, ' ').toLowerCase().includes(needle);
   });
 
@@ -40,6 +43,12 @@ export default function Entries(props: PageProps) {
         <div className="col-span-2 sm:mr-auto">
           <h1 className="text-sm text-stone-400">Aktueller Stand</h1>
           <div className={`mt-1 text-4xl font-light tabular-nums tracking-tight sm:text-5xl ${balance < 0 ? 'text-red-400' : ''}`}>{formatEuro(balance)}</div>
+          {credit > 0 && (
+            <button onClick={() => setShowCredits(true)} className="-mx-2 mt-2 inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-sm text-stone-300 hover:bg-white/5">
+              <span>davon Guthaben <span className="tabular-nums text-amber-300">{formatEuro(credit)}</span>, ohne Guthaben <span className="tabular-nums">{formatEuro(balance - credit)}</span></span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-stone-500" />
+            </button>
+          )}
         </div>
         <div>
           <div className="text-sm text-stone-400">Einnahmen{year && ` ${year}`}</div>
@@ -99,6 +108,7 @@ export default function Entries(props: PageProps) {
                   <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-400">
                     <span className="tabular-nums">{formatDate(e.date)}</span>
                     {e.invoice_number && <span className="inline-flex items-center gap-1"><FileText className="h-3 w-3" />{e.invoice_number}</span>}
+                    {e.credit_customer_name && <span className="inline-flex items-center gap-1"><Hourglass className="h-3 w-3" />Guthaben {e.credit_customer_name}</span>}
                     {e.attachments.length > 0 && (
                       <span className="inline-flex items-center gap-1"><Paperclip className="h-3 w-3" />{e.attachments.length} {e.attachments.length === 1 ? 'Anhang' : 'Anhänge'}</span>
                     )}
@@ -136,6 +146,7 @@ export default function Entries(props: PageProps) {
           onSaved={nextReceipt}
         />
       )}
+      {showCredits && <Credits {...props} onClose={() => setShowCredits(false)} />}
       {reporting && <ReportDialog entries={entries} onClose={() => setReporting(false)} />}
       {viewing && (
         <EntryDetail

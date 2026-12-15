@@ -20,16 +20,16 @@ const cell = (value) => {
 
 function entriesCsv() {
   const rows = db.prepare(`
-    SELECT e.*, i.number, (SELECT group_concat(a.name, ', ') FROM attachments a WHERE a.entry_id = e.id AND a.deleted_at IS NULL) AS files
-    FROM entries e LEFT JOIN invoices i ON i.id = e.invoice_id
+    SELECT e.*, i.number, c.name AS credit, (SELECT group_concat(a.name, ', ') FROM attachments a WHERE a.entry_id = e.id AND a.deleted_at IS NULL) AS files
+    FROM entries e LEFT JOIN invoices i ON i.id = e.invoice_id LEFT JOIN customers c ON c.id = e.credit_customer_id
     WHERE e.deleted_at IS NULL ORDER BY e.date, e.created_at`).all();
   const lines = rows.map((e) => [
     formatDate(e.date),
     e.type === 'in' ? 'Einnahme' : 'Ausgabe',
     `${e.type === 'out' ? '-' : ''}${(e.amount / 100).toFixed(2).replace('.', ',')}`,
-    cell(e.description), cell(e.number), cell(e.note), cell(e.files),
+    cell(e.description), cell(e.number), cell(e.note), cell(e.files), cell(e.credit),
   ].join(';'));
-  return `﻿${['Datum;Art;Betrag;Beschreibung;Rechnung;Notiz;Anhänge', ...lines].join('\r\n')}\r\n`;
+  return `﻿${['Datum;Art;Betrag;Beschreibung;Rechnung;Notiz;Anhänge;Guthaben von', ...lines].join('\r\n')}\r\n`;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);

@@ -7,6 +7,7 @@ import { login, logout, requireLogin } from './auth.js';
 import { db } from './db.js';
 import { startDailyBackup } from './lib/backup.js';
 import entries from './routes/entries.js';
+import credits from './routes/credits.js';
 import invoices from './routes/invoices.js';
 import master from './routes/master.js';
 import importRoutes from './routes/import.js';
@@ -41,7 +42,7 @@ app.get('/api/health', (_req, res) => {
 app.post('/api/login', login);
 app.post('/api/logout', logout);
 
-app.use('/api', requireLogin, master, entries, importRoutes, invoices, exportRoutes);
+app.use('/api', requireLogin, master, entries, credits, importRoutes, invoices, exportRoutes);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Nicht gefunden.' }));
 
 const dist = path.join(projectRoot, 'dist');

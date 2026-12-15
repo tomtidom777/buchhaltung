@@ -71,12 +71,26 @@ CREATE TABLE IF NOT EXISTS entries (
   description TEXT NOT NULL,
   note TEXT NOT NULL DEFAULT '',
   invoice_id TEXT REFERENCES invoices(id),
+  -- Vorauszahlung: zählt zum Guthaben dieses Kunden
+  credit_customer_id TEXT REFERENCES customers(id),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   deleted_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_entries_date ON entries(date);
 CREATE INDEX IF NOT EXISTS idx_entries_invoice ON entries(invoice_id);
+
+-- Erledigte Arbeit, die vom Guthaben eines Kunden abgezogen wird. Hier fließt kein Geld.
+CREATE TABLE IF NOT EXISTS credit_uses (
+  id TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL REFERENCES customers(id),
+  date TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK (amount > 0),
+  description TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  deleted_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_credit_uses_customer ON credit_uses(customer_id);
 
 CREATE TABLE IF NOT EXISTS attachments (
   id TEXT PRIMARY KEY,

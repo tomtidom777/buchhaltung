@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import sharp from 'sharp';
-import { formatNumber, numberFrom, totals } from '../shared/calc.js';
+import { creditBalance, formatNumber, numberFrom, sumOf, totals } from '../shared/calc.js';
 import { datesIn, findAmount, findDate, findMerchant, suggestEntry } from '../server/lib/scan.js';
 import { dateToIso, daysBetween, parseCents, parseNumber } from '../src/lib/money.ts';
 
@@ -114,6 +114,8 @@ test('Datenbank der Vorversion wird umgestellt', async () => {
   fs.mkdirSync(dir);
   const old = new DatabaseSync(path.join(dir, 'buchhaltung.db'));
   old.exec(`CREATE TABLE customers (id TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, deleted_at TEXT);
+    CREATE TABLE entries (id TEXT PRIMARY KEY, type TEXT, date TEXT, amount INTEGER, description TEXT, note TEXT, invoice_id TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT);
+    INSERT INTO entries VALUES ('e', 'in', '2026-01-01', 100, 'x', '', NULL, '', '', NULL);
     INSERT INTO customers VALUES ('a', 'Firma', 'Ansprechpartner: Eva\nWeg 1\n12345 Ort', '', '', NULL), ('b', 'Andere', 'Weg 2', '', '', NULL);
     PRAGMA user_version = 1`);
   old.close();
@@ -123,12 +125,13 @@ test('Datenbank der Vorversion wird umgestellt', async () => {
   }
   const db = new DatabaseSync(path.join(dir, 'buchhaltung.db'));
   const rows = db.prepare('SELECT contact, address, phone FROM customers ORDER BY id').all().map((r) => ({ ...r }));
+  assert.deepEqual({ ...db.prepare('SELECT amount, credit_customer_id FROM entries').get() }, { amount: 100, credit_customer_id: null });
   db.close();
   assert.deepEqual(rows, [{ contact: 'Eva', address: 'Weg 1\n12345 Ort', phone: '' }, { contact: '', address: 'Weg 2', phone: '' }]);
 });
 
 test('Ohne Login kommt niemand an Daten', async () => {
-  for (const url of ['/entries', '/invoices', '/customers', '/settings', '/export/backup.zip', '/export/buchungen.csv', '/export/uebersicht.pdf?from=2026-01-01&to=2026-12-31', '/attachments/x', '/invoices/x/pdf']) {
+  for (const url of ['/entries', '/invoices', '/customers', '/credit-uses', '/settings', '/export/backup.zip', '/export/buchungen.csv', '/export/uebersicht.pdf?from=2026-01-01&to=2026-12-31', '/attachments/x', '/invoices/x/pdf']) {
     assert.equal((await call('GET', url)).status, 401, url);
   }
   assert.equal((await call('POST', '/login', { username: 'test', password: 'falsch' })).status, 401);
@@ -285,6 +288,51 @@ test('Kunde mit Ansprechpartner und Telefon', async () => {
   assert.deepEqual((await call('GET', '/customers')).body.find((c) => c.id === id), { id, ...data });
   await call('PUT', `/customers/${id}`, { ...data, phone: '0561 999' });
   assert.equal((await call('GET', '/customers')).body.find((c) => c.id === id).phone, '0561 999');
+});
+
+test('Guthaben: einzahlen, in Teilen abziehen, nie unter null', async () => {
+  const customer = async (name) => (await call('POST', '/customers', { name })).body.id;
+  const [a, b] = [await customer('Guthaben A'), await customer('Guthaben B')];
+  const pay = { type: 'in', date: '2023-01-10', amount: 100000, description: 'Paket', credit_customer_id: a };
+  const use = (amount, extra) => ({ customer_id: a, date: '2023-01-15', amount, description: 'Shooting', ...extra });
+  const balance = async (id) => creditBalance((await call('GET', '/entries')).body, (await call('GET', '/credit-uses')).body, id);
+
+  assert.equal((await call('POST', '/credit-uses', use(100))).status, 409, 'ohne Einzahlung');
+  assert.equal((await call('POST', '/entries', { ...pay, type: 'out' })).status, 400, 'Ausgabe ist kein Guthaben');
+  assert.equal((await call('POST', '/entries', { ...pay, credit_customer_id: 'fremd' })).status, 400);
+  const { body: { id: paid } } = await call('POST', '/entries', pay);
+  const { body: { id: first } } = await call('POST', '/credit-uses', use(20000));
+  assert.equal((await call('POST', '/credit-uses', use(15000))).status, 201);
+  assert.equal((await call('POST', '/credit-uses', use(10000))).status, 201);
+  assert.equal(await balance(a), 55000);
+  assert.equal(await balance(b), 0);
+
+  assert.equal((await call('POST', '/credit-uses', use(55001))).status, 409, 'mehr als übrig');
+  assert.equal((await call('PUT', `/credit-uses/${first}`, use(75001))).status, 409);
+  assert.equal(await balance(a), 55000, 'abgelehnte Änderungen hinterlassen nichts');
+  assert.equal((await call('PUT', `/credit-uses/${first}`, use(75000))).status, 200);
+  assert.equal(await balance(a), 0);
+
+  // Die Einzahlung darf nicht unter das schon Abgezogene fallen, auf keinem Weg.
+  assert.equal((await call('PUT', `/entries/${paid}`, { ...pay, amount: 99999 })).status, 409);
+  assert.equal((await call('PUT', `/entries/${paid}`, { ...pay, credit_customer_id: b })).status, 409);
+  assert.equal((await call('PUT', `/entries/${paid}`, { ...pay, credit_customer_id: null })).status, 409);
+  assert.equal((await call('DELETE', `/entries/${paid}`)).status, 409);
+  assert.equal((await call('DELETE', `/customers/${a}`)).status, 409);
+
+  // Gelöschter Abzug gibt das Guthaben zurück. Wiederherstellen geht nur, solange es reicht.
+  assert.equal((await call('DELETE', `/credit-uses/${first}`)).status, 200);
+  assert.equal(await balance(a), 75000);
+  await call('POST', '/credit-uses', use(50000));
+  assert.equal((await call('POST', `/credit-uses/${first}/restore`)).status, 409);
+  assert.equal((await call('POST', '/entries', { ...pay, amount: 50000 })).status, 201, 'nachzahlen');
+  assert.equal((await call('POST', `/credit-uses/${first}/restore`)).status, 200);
+  assert.equal(await balance(a), 0);
+  assert.equal((await call('DELETE', `/customers/${b}`)).status, 200, 'ohne Guthaben löschbar');
+
+  // Ein Abzug bewegt kein Geld: nur die zwei Einzahlungen stehen in den Buchungen.
+  const entries = (await call('GET', '/entries')).body.filter((e) => e.date.startsWith('2023'));
+  assert.deepEqual([entries.length, sumOf(entries, 'in'), entries[0].credit_customer_name], [2, 150000, 'Guthaben A']);
 });
 
 test('Übersicht als PDF enthält genau den Zeitraum', async () => {

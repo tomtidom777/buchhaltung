@@ -1,8 +1,12 @@
 export interface Attachment { id: string; name: string; mime: string; size: number }
 export interface Entry {
   id: string; type: 'in' | 'out'; date: string; amount: number; description: string; note: string;
-  invoice_id: string | null; invoice_number: string | null; attachments: Attachment[];
+  invoice_id: string | null; invoice_number: string | null;
+  /** Gesetzt, wenn die Einnahme zum Guthaben dieses Kunden zählt */
+  credit_customer_id: string | null; credit_customer_name: string | null; attachments: Attachment[];
 }
+/** Erledigte Arbeit, vom Guthaben abgezogen */
+export interface CreditUse { id: string; customer_id: string; date: string; amount: number; description: string }
 export interface Customer { id: string; name: string; contact: string; address: string; email: string; phone: string }
 export interface Item { description: string; quantity: number; unit: string; unit_price: number }
 export interface Invoice {
@@ -16,7 +20,7 @@ export interface Settings {
   bank_name: string; iban: string; bic: string; vat_mode: '' | 'klein' | 'vat' | 'none'; vat_rate: number;
   number_format: string; next_number: number; payment_days: number; intro_text: string; outro_text: string; opening_balance: number;
 }
-export interface Data { entries: Entry[]; invoices: Invoice[]; customers: Customer[]; settings: Settings }
+export interface Data { entries: Entry[]; invoices: Invoice[]; customers: Customer[]; creditUses: CreditUse[]; settings: Settings }
 
 /** Aus einem Beleg gelesene Vorschläge */
 export interface ScannedEntry { type: 'in' | 'out'; date: string | null; amount: number | null; description: string; invoice_id: string | null; own_invoice: boolean }
@@ -50,13 +54,14 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
 }
 
 export async function loadAll(): Promise<Data> {
-  const [entries, invoices, customers, settings] = await Promise.all([
+  const [entries, invoices, customers, creditUses, settings] = await Promise.all([
     api<Entry[]>('GET', '/entries'),
     api<Invoice[]>('GET', '/invoices'),
     api<Customer[]>('GET', '/customers'),
+    api<CreditUse[]>('GET', '/credit-uses'),
     api<Settings>('GET', '/settings'),
   ]);
-  return { entries, invoices, customers, settings };
+  return { entries, invoices, customers, creditUses, settings };
 }
 
 export function scanFile<T>(file: File, as: 'entry' | 'invoice'): Promise<T> {

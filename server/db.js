@@ -40,6 +40,11 @@ if (version < 2) {
   move('invoices', 'customer_address', 'customer_contact', "(status = 'draft' OR imported = 1)");
   db.exec('PRAGMA user_version = 2');
 }
+if (version < 3) {
+  const columns = db.prepare('PRAGMA table_info(entries)').all().map((c) => c.name);
+  if (!columns.includes('credit_customer_id')) db.exec('ALTER TABLE entries ADD COLUMN credit_customer_id TEXT REFERENCES customers(id)');
+  db.exec('PRAGMA user_version = 3');
+}
 
 export function transaction(fn) {
   db.exec('BEGIN IMMEDIATE');

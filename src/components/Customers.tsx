@@ -1,13 +1,15 @@
 import { useState, type FormEvent } from 'react';
-import { Pencil, Plus } from 'lucide-react';
+import { ChevronRight, Pencil, Plus } from 'lucide-react';
 import type { PageProps } from '../App';
 import { api, errorText, pdfUrl, type Customer } from '../lib/api';
-import { formatDate, formatEuro } from '../lib/money';
+import { creditBalance, formatDate, formatEuro } from '../lib/money';
 import { Empty, ErrorText, Facts, Field, Modal } from './ui';
+import Credits from './Credits';
 import { statusOf } from './Invoices';
 
 export default function Customers(props: PageProps) {
-  const { customers } = props.data;
+  const { customers, entries, creditUses } = props.data;
+  const [creditId, setCreditId] = useState<string | null>(null);
   const [viewingId, setViewingId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Customer | 'new' | null>(null);
   const viewing = customers.find((c) => c.id === viewingId);
@@ -19,20 +21,30 @@ export default function Customers(props: PageProps) {
       </div>
       {customers.length === 0 ? <Empty>Noch keine Kunden. Beim Schreiben einer Rechnung werden neue Kunden automatisch gespeichert.</Empty> : (
         <ul className="divide-y divide-white/5 border-y border-white/5">
-          {customers.map((c) => (
-            <li key={c.id}>
-              <button onClick={() => setViewingId(c.id)} className="block w-full py-3.5 text-left hover:bg-white/[0.03] sm:px-2">
-                <span className="block truncate text-[15px]">{c.name}</span>
-                <span className="mt-1 block truncate text-xs text-stone-400">{[c.contact, c.address.replace(/\n/g, ', '), c.email, c.phone].filter(Boolean).join(' · ') || 'Keine Adresse'}</span>
-              </button>
-            </li>
-          ))}
+          {customers.map((c) => {
+            const credit = creditBalance(entries, creditUses, c.id);
+            return (
+              <li key={c.id}>
+                <button onClick={() => setViewingId(c.id)} className="flex w-full items-center gap-4 py-3.5 text-left hover:bg-white/[0.03] sm:px-2">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px]">{c.name}</span>
+                    <span className="mt-1 block truncate text-xs text-stone-400">{[c.contact, c.address.replace(/\n/g, ', '), c.email, c.phone].filter(Boolean).join(' · ') || 'Keine Adresse'}</span>
+                  </span>
+                  {credit > 0 && <span className="shrink-0 text-right text-xs text-stone-400">Guthaben<span className="block text-sm tabular-nums text-amber-300">{formatEuro(credit)}</span></span>}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
       {viewing && (
         <CustomerDetail
           {...props}
           customer={viewing}
+          onCredit={() => {
+            setCreditId(viewing.id);
+            setViewingId(null);
+          }}
           onClose={() => setViewingId(null)}
           onEdit={() => {
             setEditing(viewing);
@@ -40,12 +52,13 @@ export default function Customers(props: PageProps) {
           }}
         />
       )}
+      {creditId && <Credits {...props} customerId={creditId} onClose={() => { setViewingId(creditId); setCreditId(null); }} />}
       {editing && <CustomerForm {...props} initial={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </>
   );
 }
 
-function CustomerDetail({ data, customer: c, onClose, onEdit }: PageProps & { customer: Customer; onClose: () => void; onEdit: () => void }) {
+function CustomerDetail({ data, customer: c, onCredit, onClose, onEdit }: PageProps & { customer: Customer; onCredit: () => void; onClose: () => void; onEdit: () => void }) {
   const invoices = data.invoices.filter((i) => i.customer_id === c.id);
   const link = 'underline decoration-white/20 underline-offset-4';
   return (
@@ -59,6 +72,9 @@ function CustomerDetail({ data, customer: c, onClose, onEdit }: PageProps & { cu
             ['Telefon', c.phone && <a className={link} href={`tel:${c.phone.replace(/[^\d+]/g, '')}`}>{c.phone}</a>],
           ]}
         />
+        <button className="btn-secondary w-full !justify-between" onClick={onCredit}>
+          Guthaben<span className="flex items-center gap-2 tabular-nums">{formatEuro(creditBalance(data.entries, data.creditUses, c.id))}<ChevronRight className="h-4 w-4 text-stone-500" /></span>
+        </button>
         <section>
           <h3 className="mb-2 text-xs text-stone-400">Rechnungen</h3>
           {invoices.length === 0 ? <p className="text-sm text-stone-400">Noch keine Rechnungen.</p> : (
