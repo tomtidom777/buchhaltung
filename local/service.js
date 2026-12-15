@@ -2,6 +2,7 @@
 // Aufruf: node local/service.js start|stop
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -13,7 +14,15 @@ const pidFile = path.join(dataDir, 'app.pid');
 const logFile = path.join(dataDir, 'app.log');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const running = () => fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1500) }).then(() => true, () => false);
+// Ohne fetch: dessen offene Verbindung lässt Node unter Windows beim Beenden manchmal abstürzen.
+const running = () => new Promise((resolve) => {
+  const req = http.get({ host: '127.0.0.1', port, path: '/api/health', agent: false, timeout: 1500 }, (res) => {
+    res.resume();
+    res.on('close', () => resolve(true));
+  });
+  req.on('timeout', () => req.destroy());
+  req.on('error', () => resolve(false));
+});
 /** Nach einem Neustart des PCs kann die Nummer einem fremden Programm gehören. */
 const isNode = (pid) => execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8' }).startsWith('"node.exe"');
 
