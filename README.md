@@ -23,6 +23,6 @@ Unter Einstellungen gibt es zusätzlich ein Komplett-Backup als ZIP. `data/` und
 **Wiederherstellen:** App beenden, in `data/` die Dateien `buchhaltung.db`, `buchhaltung.db-wal` und `buchhaltung.db-shm` beiseitelegen, dann den Ordner `data` aus dem ZIP an seine Stelle kopieren und neu starten.
 
 ## Auf den Server
-1. `docker_push.bat` baut das Image und schiebt es in die Registry.
+1. Jeder Push auf `main` baut über GitHub Actions das Image `ghcr.io/tomtidom777/buchhaltung:latest`.
 2. Auf dem Server `docker-compose.yml` und eine `.env` mit `ADMIN_USERNAME` und `ADMIN_PASSWORD` in einen eigenen Ordner legen, dann `docker compose up -d`.
-3. Bei Strato eine Subdomain auf den Server zeigen lassen und im Nginx Proxy Manager auf Port 3100 weiterleiten, mit SSL-Zertifikat und „Force SSL“.
+3. Bei Strato eine Subdomain auf den Server zeigen lassen und im Nginx Proxy Manager auf `http://172.17.0.1:3100` weiterleiten, mit SSL-Zertifikat und „Force SSL“.
