@@ -47,9 +47,11 @@ export function Modal({ title, wide, unsaved = false, neverDirty = false, onClos
     const dialog = ref.current!;
     if (!dialog.open) dialog.showModal();
     (dialog.querySelector<HTMLElement>('[data-autofocus]') ?? dialog).focus();
+    // Der Scanner kann über einem anderen Dialog liegen, dann bleibt der Hintergrund gesperrt.
+    const { overflow } = document.documentElement.style;
     document.documentElement.style.overflow = 'hidden';
     return () => {
-      document.documentElement.style.overflow = '';
+      document.documentElement.style.overflow = overflow;
     };
   }, []);
   const requestClose = () => {
@@ -85,7 +87,7 @@ export function Modal({ title, wide, unsaved = false, neverDirty = false, onClos
 export const RECEIPT_TYPES = 'application/pdf,image/jpeg,image/png,image/webp';
 
 /** Dateiauswahl als Knopf. Auf dem Handy bietet der Browser dabei auch die Kamera an. */
-export function UploadButton({ accept, className, onFiles, children }: { accept: string; className: string; onFiles: (files: File[]) => void; children: ReactNode }) {
+export function UploadButton({ accept, camera, className, onFiles, children }: { accept: string; camera?: boolean; className: string; onFiles: (files: File[]) => void; children: ReactNode }) {
   return (
     <label className={`${className} cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-stone-400`}>
       {children}
@@ -93,6 +95,7 @@ export function UploadButton({ accept, className, onFiles, children }: { accept:
         type="file"
         multiple
         accept={accept}
+        capture={camera ? 'environment' : undefined}
         className="sr-only"
         onChange={(e) => {
           const files = [...(e.target.files ?? [])];
@@ -120,7 +123,7 @@ export function ScanStatus({ status, message }: { status: 'reading' | 'done' | '
   );
 }
 
-export function useObjectUrl(file: File | undefined) {
+export function useObjectUrl(file: Blob | undefined) {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     if (!file) return setUrl(undefined);

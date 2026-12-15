@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import sharp from 'sharp';
 import { creditBalance, formatNumber, numberFrom, sumOf, totals } from '../shared/calc.js';
 import { datesIn, findAmount, findDate, findMerchant, suggestEntry } from '../server/lib/scan.js';
+import { findPaper, makePdf, rotateCorners, straighten } from '../src/lib/scanner.ts';
 import { dateToIso, daysBetween, parseCents, parseNumber } from '../src/lib/money.ts';
 
 const PORT = 3199;
@@ -280,6 +281,34 @@ test('Foto eines Kassenbons wird gelesen', async () => {
   const broken = new FormData();
   broken.append('file', new Blob(['%PDF-1.4 kaputt']), 'kaputt.pdf');
   assert.equal((await call('POST', '/scan', broken)).status, 422);
+});
+
+test('Scanner findet das Blatt, zieht es gerade und macht ein lesbares PDF', async () => {
+  const receipt = ['Ristorante Test', 'Teststr. 5', '03.12.2025 12:30', 'Pizza        8,50', 'Cola         3,50', 'Gesamt EUR  12,00'];
+  const corners = [[300, 160], [1180, 280], [1100, 1120], [180, 980]];
+  const [[ax, ay], [bx, by], , [dx, dy]] = corners;
+  // Schräg liegendes Blatt auf dunklem Tisch
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1250"><rect width="1400" height="1250" fill="#5a4030"/>
+    <polygon points="${corners.join(' ')}" fill="#f4f1ea"/><g transform="matrix(${(bx - ax) / 880} ${(by - ay) / 880} ${(dx - ax) / 820} ${(dy - ay) / 820} ${ax} ${ay})">
+    ${receipt.map((r, i) => `<text x="60" y="${110 + i * 90}" font-family="Courier New, monospace" font-size="48" font-weight="bold" fill="#222" xml:space="preserve">${r}</text>`).join('')}</g></svg>`;
+  const pixels = async (width) => {
+    const { data, info } = await sharp(Buffer.from(svg)).resize(width).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    return { data: new Uint8ClampedArray(data), width: info.width, height: info.height };
+  };
+  const found = findPaper(await pixels(350));
+  found.forEach((p, i) => assert.ok(Math.hypot(p.x * 4 - corners[i][0], p.y * 4 - corners[i][1]) < 20, `Ecke ${i}`));
+  assert.equal(findPaper({ data: new Uint8ClampedArray(200 * 200 * 4).fill(120), width: 200, height: 200 }), null, 'leeres Bild');
+
+  const sheet = straighten(await pixels(1400), found.map((p) => ({ x: p.x * 4, y: p.y * 4 })));
+  const turned = straighten(await pixels(1400), rotateCorners(found.map((p) => ({ x: p.x * 4, y: p.y * 4 }))));
+  assert.deepEqual([turned.width, turned.height], [sheet.height, sheet.width]);
+  const jpeg = new Uint8Array(await sharp(Buffer.from(sheet.data.buffer), { raw: { width: sheet.width, height: sheet.height, channels: 4 } }).removeAlpha().jpeg().toBuffer());
+  const page = { jpeg, width: sheet.width, height: sheet.height };
+  const form = new FormData();
+  form.append('file', new Blob([makePdf([page, page])]), 'Scan.pdf');
+  const { status, body } = await call('POST', '/scan?as=entry', form);
+  assert.equal(status, 200);
+  assert.deepEqual([body.type, body.amount, body.date], ['out', 1200, '2025-12-03']);
 });
 
 test('Kunde mit Ansprechpartner und Telefon', async () => {

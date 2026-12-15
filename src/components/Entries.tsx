@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, FileDown, FileText, Hourglass, Paperclip, Plus, ScanLine, Search } from 'lucide-react';
+import { ChevronRight, FileDown, FileText, Hourglass, Paperclip, Plus, Search, Upload } from 'lucide-react';
 import type { PageProps } from '../App';
 import type { Entry } from '../lib/api';
 import { creditBalance, formatDate, formatEuro, sumOf } from '../lib/money';
 import { Empty, RECEIPT_TYPES, UploadButton } from './ui';
+import Scanner, { ScanButton } from './Scanner';
 import Credits from './Credits';
 import ImportForm from './ImportForm';
 import EntryDetail from './EntryDetail';
@@ -23,6 +24,7 @@ export default function Entries(props: PageProps) {
   const [showCredits, setShowCredits] = useState(false);
   const viewing = entries.find((e) => e.id === viewingId);
   const [receipts, setReceipts] = useState<{ files: File[]; index: number; own?: boolean } | null>(null);
+  const [photos, setPhotos] = useState<File[] | null>(null);
   const nextReceipt = () => setReceipts((r) => (r && r.index + 1 < r.files.length ? { files: r.files, index: r.index + 1 } : null));
   const position = receipts && receipts.files.length > 1 ? ` (${receipts.index + 1} von ${receipts.files.length})` : '';
 
@@ -61,8 +63,9 @@ export default function Entries(props: PageProps) {
       </section>
 
       <div className="mb-5 grid grid-cols-2 gap-3 sm:flex">
-        <UploadButton accept={RECEIPT_TYPES} className="btn-primary col-span-2" onFiles={(files) => setReceipts({ files, index: 0 })}>
-          <ScanLine className="h-4 w-4" />Beleg hochladen
+        <ScanButton className="btn-primary" label="Beleg scannen" onFiles={setPhotos} />
+        <UploadButton accept={RECEIPT_TYPES} className="btn-secondary" onFiles={(files) => setReceipts({ files, index: 0 })}>
+          <Upload className="h-4 w-4" />Hochladen
         </UploadButton>
         <button className="btn-secondary" onClick={() => setEditing({ type: 'in' })}><Plus className="h-4 w-4" />Einnahme</button>
         <button className="btn-secondary" onClick={() => setEditing({ type: 'out' })}><Plus className="h-4 w-4" />Ausgabe</button>
@@ -96,7 +99,7 @@ export default function Entries(props: PageProps) {
         </div>
       )}
 
-      {entries.length === 0 && <Empty>Noch keine Buchungen. Lade oben einen Beleg hoch oder trag eine Einnahme oder Ausgabe selbst ein.</Empty>}
+      {entries.length === 0 && <Empty>Noch keine Buchungen. Scanne oben einen Beleg, lade eine Datei hoch oder trag eine Einnahme oder Ausgabe selbst ein.</Empty>}
       {entries.length > 0 && shown.length === 0 && <Empty>Keine Buchung passt zu dieser Auswahl.</Empty>}
       {shown.length > 0 && (
         <ul className="divide-y divide-white/5 border-y border-white/5">
@@ -144,6 +147,16 @@ export default function Entries(props: PageProps) {
           onOwnInvoice={() => setReceipts({ ...receipts, own: true })}
           onClose={() => setReceipts(null)}
           onSaved={nextReceipt}
+        />
+      )}
+      {photos && (
+        <Scanner
+          initial={photos}
+          onClose={() => setPhotos(null)}
+          onDone={(pdf) => {
+            setPhotos(null);
+            setReceipts({ files: [pdf], index: 0 });
+          }}
         />
       )}
       {showCredits && <Credits {...props} onClose={() => setShowCredits(false)} />}

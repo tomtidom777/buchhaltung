@@ -10,6 +10,7 @@ Die App läuft danach ohne Fenster im Hintergrund, bis der PC ausgeht. `start.ba
 - `server/`: Node.js und Express, SQLite über das eingebaute `node:sqlite`
 - `server/lib/pdf.js`: Layout der Rechnungen
 - `server/lib/ocr.js` und `scan.js`: Belege lesen und deuten (Tesseract, läuft lokal, kein fremder Dienst)
+- `src/lib/scanner.ts`: Dokumenten-Scanner im Browser (Blatt finden, gerade ziehen, PDF), ohne fremden Dienst
 - `shared/calc.js`: Summen, Nummern und Formate, gemeinsam für Server und Oberfläche
 - `src/`: Oberfläche mit React und Tailwind
 - `npm test`: spielt den ganzen Ablauf mit einem leeren Testordner durch

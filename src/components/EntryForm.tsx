@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Camera, ExternalLink, Trash2, X } from 'lucide-react';
+import { ExternalLink, Trash2, Upload, X } from 'lucide-react';
 import type { PageProps } from '../App';
 import { api, errorText, pdfUrl, scanFile, type Attachment, type Entry, type ScannedEntry } from '../lib/api';
 import { centsToInput, formatDate, formatEuro, isoToday, parseCents } from '../lib/money';
+import Scanner, { ScanButton } from './Scanner';
 import { ErrorText, Field, Modal, RECEIPT_TYPES, ScanStatus, scanError, UploadButton, useObjectUrl } from './ui';
 
 const NEW_CUSTOMER = 'new';
@@ -40,6 +41,7 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
   const [files, setFiles] = useState<File[]>(file ? [file] : []);
   const [scan, setScan] = useState<'reading' | 'done' | 'failed' | null>(null);
   const [scanMessage, setScanMessage] = useState('');
+  const [photos, setPhotos] = useState<File[] | null>(null);
   const touched = useRef({ date: false, type: !file });
   const preview = useObjectUrl(files.find((f) => f.type.startsWith('image/')));
   const [error, setError] = useState('');
@@ -149,102 +151,115 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
   };
 
   return (
-    <Modal unsaved={Boolean(file)} title={`${type === 'in' ? 'Einnahme' : 'Ausgabe'}${id ? ' bearbeiten' : ''}${position}`} onClose={onClose}>
-      <form onSubmit={submit} className="space-y-4">
-        {scan && <ScanStatus status={scan} message={scanMessage} />}
-        {preview && <a href={preview} target="_blank" rel="noreferrer" className="block"><img src={preview} alt="Vorschau des Belegs" className="max-h-52 w-full rounded-lg bg-black/40 object-contain" /></a>}
-        <div className="grid grid-cols-2 gap-1 rounded-lg border border-white/10 p-1" role="group" aria-label="Art der Buchung">
-          {(['in', 'out'] as const).map((t) => (
-            <button key={t} type="button" aria-pressed={type === t} onClick={() => { touched.current.type = true; setType(t); }} className={`rounded-md py-2 text-sm ${type === t ? 'bg-white/10 text-stone-100' : 'text-stone-400'}`}>
-              {t === 'in' ? 'Einnahme' : 'Ausgabe'}
-            </button>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Betrag in €">
-            <input className="input tabular-nums" inputMode="decimal" placeholder="0,00" required data-autofocus={id ? undefined : ''} value={amount} onChange={(e) => setAmount(e.target.value)} />
-          </Field>
-          <Field label="Datum">
-            <input className="input" type="date" required value={date} onChange={(e) => { touched.current.date = true; setDate(e.target.value); }} />
-          </Field>
-        </div>
-
-        <Field label="Beschreibung">
-          <input className="input" required maxLength={300} placeholder={type === 'in' ? 'z. B. Fotoshooting Müller' : 'z. B. Speicherkarten'} value={description} onChange={(e) => setDescription(e.target.value)} />
-        </Field>
-
-        {type === 'in' && invoices.length > 0 && (
-          <div className="flex items-end gap-2">
-            <Field label="Eigene Rechnung" className="flex-1">
-              <select className="input" value={invoiceId} onChange={(e) => pickInvoice(e.target.value)}>
-                <option value="">Keine</option>
-                {invoices.map((i) => (
-                  <option key={i.id} value={i.id}>{i.number}, {i.customer_name}, {formatEuro(i.gross)}{i.paid >= i.gross ? ' (bezahlt)' : ''}</option>
-                ))}
-              </select>
-            </Field>
-            {invoiceId && (
-              <a className="btn-secondary !px-3" href={pdfUrl(invoiceId)} target="_blank" rel="noreferrer" aria-label="Rechnung öffnen"><ExternalLink className="h-4 w-4" /></a>
-            )}
+    <>
+      <Modal unsaved={Boolean(file)} title={`${type === 'in' ? 'Einnahme' : 'Ausgabe'}${id ? ' bearbeiten' : ''}${position}`} onClose={onClose}>
+        <form onSubmit={submit} className="space-y-4">
+          {scan && <ScanStatus status={scan} message={scanMessage} />}
+          {preview && <a href={preview} target="_blank" rel="noreferrer" className="block"><img src={preview} alt="Vorschau des Belegs" className="max-h-52 w-full rounded-lg bg-black/40 object-contain" /></a>}
+          <div className="grid grid-cols-2 gap-1 rounded-lg border border-white/10 p-1" role="group" aria-label="Art der Buchung">
+            {(['in', 'out'] as const).map((t) => (
+              <button key={t} type="button" aria-pressed={type === t} onClick={() => { touched.current.type = true; setType(t); }} className={`rounded-md py-2 text-sm ${type === t ? 'bg-white/10 text-stone-100' : 'text-stone-400'}`}>
+                {t === 'in' ? 'Einnahme' : 'Ausgabe'}
+              </button>
+            ))}
           </div>
-        )}
 
-        {type === 'in' && (
-          <div className="space-y-3 rounded-lg border border-white/10 p-3.5">
-            <label className="flex items-start gap-2.5 text-sm">
-              <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-stone-200" checked={isCredit} onChange={(e) => toggleCredit(e.target.checked)} />
-              <span>Als Guthaben<span className="mt-0.5 block text-xs text-stone-400">Im Voraus bezahlt, die Arbeit kommt noch.</span></span>
-            </label>
-            {isCredit && (
-              <Field label="Guthaben von">
-                <select className="input" required value={creditCustomer} onChange={(e) => setCreditCustomer(e.target.value)}>
-                  <option value="" disabled>Bitte wählen</option>
-                  {data.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  <option value={NEW_CUSTOMER}>Neue Person …</option>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Betrag in €">
+              <input className="input tabular-nums" inputMode="decimal" placeholder="0,00" required data-autofocus={id ? undefined : ''} value={amount} onChange={(e) => setAmount(e.target.value)} />
+            </Field>
+            <Field label="Datum">
+              <input className="input" type="date" required value={date} onChange={(e) => { touched.current.date = true; setDate(e.target.value); }} />
+            </Field>
+          </div>
+
+          <Field label="Beschreibung">
+            <input className="input" required maxLength={300} placeholder={type === 'in' ? 'z. B. Fotoshooting Müller' : 'z. B. Speicherkarten'} value={description} onChange={(e) => setDescription(e.target.value)} />
+          </Field>
+
+          {type === 'in' && invoices.length > 0 && (
+            <div className="flex items-end gap-2">
+              <Field label="Eigene Rechnung" className="flex-1">
+                <select className="input" value={invoiceId} onChange={(e) => pickInvoice(e.target.value)}>
+                  <option value="">Keine</option>
+                  {invoices.map((i) => (
+                    <option key={i.id} value={i.id}>{i.number}, {i.customer_name}, {formatEuro(i.gross)}{i.paid >= i.gross ? ' (bezahlt)' : ''}</option>
+                  ))}
                 </select>
               </Field>
-            )}
-            {isCredit && creditCustomer === NEW_CUSTOMER && (
-              <Field label="Name der neuen Person"><input className="input" required maxLength={200} value={newCustomer} onChange={(e) => setNewCustomer(e.target.value)} /></Field>
-            )}
+              {invoiceId && (
+                <a className="btn-secondary !px-3" href={pdfUrl(invoiceId)} target="_blank" rel="noreferrer" aria-label="Rechnung öffnen"><ExternalLink className="h-4 w-4" /></a>
+              )}
+            </div>
+          )}
+
+          {type === 'in' && (
+            <div className="space-y-3 rounded-lg border border-white/10 p-3.5">
+              <label className="flex items-start gap-2.5 text-sm">
+                <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-stone-200" checked={isCredit} onChange={(e) => toggleCredit(e.target.checked)} />
+                <span>Als Guthaben<span className="mt-0.5 block text-xs text-stone-400">Im Voraus bezahlt, die Arbeit kommt noch.</span></span>
+              </label>
+              {isCredit && (
+                <Field label="Guthaben von">
+                  <select className="input" required value={creditCustomer} onChange={(e) => setCreditCustomer(e.target.value)}>
+                    <option value="" disabled>Bitte wählen</option>
+                    {data.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    <option value={NEW_CUSTOMER}>Neue Person …</option>
+                  </select>
+                </Field>
+              )}
+              {isCredit && creditCustomer === NEW_CUSTOMER && (
+                <Field label="Name der neuen Person"><input className="input" required maxLength={200} value={newCustomer} onChange={(e) => setNewCustomer(e.target.value)} /></Field>
+              )}
+            </div>
+          )}
+
+          <div>
+            <div className="mb-1.5 text-xs text-stone-400">Anhänge</div>
+            <ul className="space-y-1.5">
+              {existing.map((a) => (
+                <FileRow
+                  key={a.id}
+                  name={a.name}
+                  href={`/api/attachments/${a.id}`}
+                  onRemove={() => {
+                    setExisting(existing.filter((x) => x !== a));
+                    setRemoved([...removed, a.id]);
+                  }}
+                />
+              ))}
+              {files.map((f, i) => <FileRow key={`${f.name}-${i}`} name={f.name} onRemove={() => setFiles(files.filter((x) => x !== f))} />)}
+            </ul>
+            <div className="mt-1.5 grid grid-cols-2 gap-3">
+              <ScanButton className="btn-secondary border-dashed" onFiles={setPhotos} />
+              <UploadButton accept={RECEIPT_TYPES} className="btn-secondary border-dashed" onFiles={addFiles}><Upload className="h-4 w-4" />Datei wählen</UploadButton>
+            </div>
           </div>
-        )}
 
-        <div>
-          <div className="mb-1.5 text-xs text-stone-400">Anhänge</div>
-          <ul className="space-y-1.5">
-            {existing.map((a) => (
-              <FileRow
-                key={a.id}
-                name={a.name}
-                href={`/api/attachments/${a.id}`}
-                onRemove={() => {
-                  setExisting(existing.filter((x) => x !== a));
-                  setRemoved([...removed, a.id]);
-                }}
-              />
-            ))}
-            {files.map((f, i) => <FileRow key={`${f.name}-${i}`} name={f.name} onRemove={() => setFiles(files.filter((x) => x !== f))} />)}
-          </ul>
-          <UploadButton accept={RECEIPT_TYPES} className="btn-secondary mt-1.5 w-full border-dashed" onFiles={addFiles}>
-            <Camera className="h-4 w-4" />Foto oder PDF hinzufügen
-          </UploadButton>
-        </div>
+          <Field label="Notiz (optional)">
+            <textarea className="input" rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+          </Field>
 
-        <Field label="Notiz (optional)">
-          <textarea className="input" rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
-        </Field>
-
-        {linked && linked.paid >= linked.gross && <p className="text-sm text-amber-300">Rechnung {linked.number} ist schon vollständig als bezahlt gebucht.</p>}
-        {duplicate && <p className="text-sm text-amber-300">Am {formatDate(date)} gibt es schon eine Buchung über {formatEuro(duplicate.amount)}: {duplicate.description}</p>}
-        <ErrorText>{error}</ErrorText>
-        <div className="flex gap-3">
-          {id && <button type="button" className="btn-danger" disabled={busy} onClick={remove}><Trash2 className="h-4 w-4" />Löschen</button>}
-          <button className="btn-primary flex-1" disabled={busy}>{busy ? 'Speichert …' : 'Speichern'}</button>
-        </div>
-      </form>
-    </Modal>
+          {linked && linked.paid >= linked.gross && <p className="text-sm text-amber-300">Rechnung {linked.number} ist schon vollständig als bezahlt gebucht.</p>}
+          {duplicate && <p className="text-sm text-amber-300">Am {formatDate(date)} gibt es schon eine Buchung über {formatEuro(duplicate.amount)}: {duplicate.description}</p>}
+          <ErrorText>{error}</ErrorText>
+          <div className="flex gap-3">
+            {id && <button type="button" className="btn-danger" disabled={busy} onClick={remove}><Trash2 className="h-4 w-4" />Löschen</button>}
+            <button className="btn-primary flex-1" disabled={busy}>{busy ? 'Speichert …' : 'Speichern'}</button>
+          </div>
+        </form>
+      </Modal>
+      {photos && (
+        <Scanner
+          initial={photos}
+          onClose={() => setPhotos(null)}
+          onDone={(pdf) => {
+            setPhotos(null);
+            addFiles([pdf]);
+          }}
+        />
+      )}
+    </>
   );
 }
 
