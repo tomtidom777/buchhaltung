@@ -7,6 +7,7 @@ import { db, getSettings, transaction } from '../db.js';
 import { env } from '../env.js';
 import { bad, HttpError, integer, isoDate, notFound, text, wrap } from '../lib/http.js';
 import { formatDate, formatNumber, totals } from '../../shared/calc.js';
+import { previewPdf } from '../lib/ocr.js';
 import { renderInvoice } from '../lib/pdf.js';
 
 const router = Router();
@@ -89,6 +90,21 @@ router.delete('/invoices/:id', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
+/**
+ * Nimmt eine stornierte Rechnung zusammen mit ihrer Stornorechnung aus der Ansicht oder holt beide zurück.
+ * Gelöscht wird nichts: Abgeschlossene Rechnungen müssen aufbewahrt werden, und ihre Nummern dürfen nicht fehlen.
+ */
+const setHidden = (hiddenAt) => wrap((req, res) => {
+  const invoice = db.prepare('SELECT id, kind, status, cancels_id FROM invoices WHERE id = ?').get(req.params.id);
+  if (!invoice) throw notFound();
+  if (invoice.kind !== 'storno' && invoice.status !== 'cancelled') throw new HttpError(409, 'Nur stornierte Rechnungen können aus der Ansicht gelöscht werden.');
+  const original = invoice.cancels_id ?? invoice.id;
+  db.prepare('UPDATE invoices SET hidden_at = ? WHERE id = ? OR cancels_id = ?').run(hiddenAt(), original, original);
+  res.json({ ok: true });
+});
+router.post('/invoices/:id/hide', setHidden(() => new Date().toISOString()));
+router.post('/invoices/:id/show', setHidden(() => null));
+
 // Abschließen läuft strikt nacheinander, damit keine Nummer doppelt oder übersprungen wird.
 let queue = Promise.resolve();
 const exclusive = (fn) => {
@@ -166,13 +182,23 @@ router.post('/invoices/:id/cancel', wrap((req, res) => exclusive(async () => {
   res.json({ number });
 })));
 
-router.get('/invoices/:id/pdf', wrap(async (req, res) => {
+/** Abgeschlossene Rechnungen kommen unverändert aus der Ablage, Entwürfe werden frisch erzeugt. */
+async function loadPdf(id) {
   const settings = getSettings();
-  const invoice = find(req.params.id, settings);
-  const draft = invoice.status === 'draft';
-  const pdf = draft
+  const invoice = find(id, settings);
+  const pdf = invoice.status === 'draft'
     ? await renderInvoice(invoice, settings, { draft: true })
     : fs.readFileSync(path.join(env.filesDir, invoice.pdf_file));
+  return { invoice, pdf };
+}
+
+router.get('/invoices/:id/vorschau.png', wrap(async (req, res) => {
+  const { pdf } = await loadPdf(req.params.id);
+  res.type('png').send(await previewPdf(pdf));
+}));
+
+router.get('/invoices/:id/pdf', wrap(async (req, res) => {
+  const { invoice, pdf } = await loadPdf(req.params.id);
   const name = `${invoice.kind === 'storno' ? 'Storno' : 'Rechnung'} ${invoice.number ?? 'Entwurf'}`.replace(/[^\p{L}\p{N} ._-]/gu, '-');
   res.removeHeader('Content-Security-Policy'); // stört sonst die PDF-Anzeige mancher Browser
   res.set('Content-Type', 'application/pdf');

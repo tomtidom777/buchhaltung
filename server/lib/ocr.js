@@ -11,6 +11,8 @@ import { env } from '../env.js';
 
 const require = createRequire(import.meta.url);
 const langPath = path.join(path.dirname(require.resolve('@tesseract.js-data/deu/package.json')), '4.0.0');
+// Schriften für PDFs, die Standardschriften wie Helvetica nur nennen, statt sie mitzubringen
+const standardFontDataUrl = `${path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'standard_fonts').replaceAll('\\', '/')}/`;
 const MAX_PAGES = 3;
 const IDLE_MS = 2 * 60 * 1000;
 
@@ -25,8 +27,29 @@ export function readText(buffer, mime) {
   return job;
 }
 
+const openPdf = (buffer) => getDocument({ data: new Uint8Array(buffer), verbosity: 0, isEvalSupported: false, standardFontDataUrl });
+
+/** Zeichnet eine PDF-Seite als PNG, die längere Seite wird höchstens maxSide groß. */
+async function drawPage(page, maxSide) {
+  const base = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: Math.min(maxSide / Math.max(base.width, base.height), 4) });
+  const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+  await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport }).promise;
+  return canvas.toBuffer('image/png');
+}
+
+/** Erste Seite eines PDFs als Bild. Handys können PDFs nicht innerhalb einer Seite anzeigen. */
+export async function previewPdf(buffer) {
+  const task = openPdf(buffer);
+  try {
+    return await drawPage(await (await task.promise).getPage(1), 1200);
+  } finally {
+    await task.destroy();
+  }
+}
+
 async function readPdf(buffer) {
-  const task = getDocument({ data: new Uint8Array(buffer), verbosity: 0, isEvalSupported: false });
+  const task = openPdf(buffer);
   try {
     const doc = await task.promise;
     const pages = [];
@@ -35,11 +58,7 @@ async function readPdf(buffer) {
       let passes = [groupItems((await page.getTextContent()).items)];
       if (passes[0].reduce((sum, l) => sum + l.text.length, 0) < 30) {
         // Gescannte Seite ohne Textebene: als Bild lesen
-        const base = page.getViewport({ scale: 1 });
-        const viewport = page.getViewport({ scale: Math.min(2200 / Math.max(base.width, base.height), 4) });
-        const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
-        await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport }).promise;
-        passes = await recognize(canvas.toBuffer('image/png'));
+        passes = await recognize(await drawPage(page, 2200));
       }
       pages.push(passes);
     }

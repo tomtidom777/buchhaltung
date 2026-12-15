@@ -132,7 +132,7 @@ test('Datenbank der Vorversion wird umgestellt', async () => {
 });
 
 test('Ohne Login kommt niemand an Daten', async () => {
-  for (const url of ['/entries', '/invoices', '/customers', '/credit-uses', '/settings', '/export/backup.zip', '/export/buchungen.csv', '/export/uebersicht.pdf?from=2026-01-01&to=2026-12-31', '/attachments/x', '/invoices/x/pdf']) {
+  for (const url of ['/entries', '/invoices', '/customers', '/credit-uses', '/settings', '/export/backup.zip', '/export/buchungen.csv', '/export/uebersicht.pdf?from=2026-01-01&to=2026-12-31', '/attachments/x', '/invoices/x/pdf', '/invoices/x/vorschau.png']) {
     assert.equal((await call('GET', url)).status, 401, url);
   }
   assert.equal((await call('POST', '/login', { username: 'test', password: 'falsch' })).status, 401);
@@ -204,13 +204,23 @@ test('Rechnung: Entwurf, Abschluss, Zahlung, Storno', async () => {
 
   await call('POST', '/entries', { type: 'in', date: '2026-12-16', amount: 23800, description: 'Zahlung', invoice_id: id });
   assert.equal((await find()).paid, 23800);
+  assert.equal((await call('POST', `/invoices/${id}/hide`)).status, 409, 'nur stornierte lassen sich ausblenden');
 
   const storno = await call('POST', `/invoices/${id}/cancel`, { date: '2026-12-17' });
   assert.equal(storno.body.number, 'RE-2026-0002');
   assert.equal((await find()).status, 'cancelled');
   assert.equal((await call('POST', `/invoices/${id}/cancel`, { date: '2026-12-17' })).status, 409);
-  const list = (await call('GET', '/invoices')).body;
-  assert.equal(list.find((i) => i.kind === 'storno').gross, -23800);
+  const pair = async () => (await call('GET', '/invoices')).body.filter((i) => i.id === id || i.cancels_id === id);
+  const reversal = (await pair()).find((i) => i.kind === 'storno');
+  assert.equal(reversal.gross, -23800);
+
+  // Löschen aus der Ansicht nimmt beide zusammen weg, PDF und Zahlung bleiben
+  assert.equal((await call('POST', `/invoices/${id}/hide`)).status, 200);
+  assert.deepEqual((await pair()).map((i) => Boolean(i.hidden_at)), [true, true]);
+  assert.equal((await call('GET', `/invoices/${id}/pdf`)).status, 200);
+  assert.equal((await find()).paid, 23800);
+  assert.equal((await call('POST', `/invoices/${reversal.id}/show`)).status, 200);
+  assert.deepEqual((await pair()).map((i) => Boolean(i.hidden_at)), [false, false]);
 });
 
 test('Schon vergebene Nummer wird abgelehnt', async () => {
@@ -260,13 +270,19 @@ test('Eigene Rechnung hochladen, auslesen und übernehmen', async () => {
   const purchaseScan = (await call('POST', '/scan?as=entry', purchaseForm)).body;
   assert.deepEqual([purchaseScan.type, purchaseScan.own_invoice, purchaseScan.description], ['out', false, 'Fototechnik Nord GmbH']);
 
-  const data = { ...scan, due_date: '2026-12-29', paid_date: '2026-12-20' };
+  const data = { ...scan, due_date: '2026-12-29' };
+  const entriesBefore = (await call('GET', '/entries')).body;
   assert.equal((await call('POST', '/invoices/import', upload(data))).status, 409, 'Nummer doppelt');
   assert.equal((await call('POST', '/invoices/import', upload(null))).status, 400, 'ohne Angaben');
   const { body: created } = await call('POST', '/invoices/import', upload({ ...data, number: 'RE-2026-0040' }));
   const saved = (await call('GET', '/invoices')).body.find((i) => i.id === created.id);
-  assert.deepEqual([saved.imported, saved.gross, saved.paid, saved.status], [1, 41100, 41100, 'final']);
+  assert.deepEqual([saved.imported, saved.gross, saved.paid, saved.status], [1, 41100, 0, 'final']);
+  assert.deepEqual((await call('GET', '/entries')).body, entriesBefore, 'Rechnungen legen von selbst keine Buchung an');
   assert.deepEqual((await call('GET', `/invoices/${created.id}/pdf`)).body, pdf, 'Original-PDF bleibt');
+  const preview = await call('GET', `/invoices/${created.id}/vorschau.png`);
+  assert.equal(preview.headers.get('content-type'), 'image/png');
+  const { width, height } = await sharp(preview.body).metadata();
+  assert.ok(height === 1200 && width > 800, `Vorschau ${width}x${height}`);
   assert.equal((await call('GET', '/settings')).body.next_number, 41);
 });
 

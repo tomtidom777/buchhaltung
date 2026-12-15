@@ -10,7 +10,7 @@ interface Props extends PageProps { file: File; position: string; fromEntries?: 
 /** Übernimmt eine schon geschriebene Rechnung. Das hochgeladene PDF bleibt das Original. */
 export default function ImportForm({ data, reload, notify, file, position, fromEntries, onClose, onSaved }: Props) {
   const [form, setForm] = useState({
-    number: '', customer_name: '', customer_contact: '', customer_address: '', customer_email: '', date: '', due_date: '', service_date: '', description: '', amount: '', paid_date: '',
+    number: '', customer_name: '', customer_contact: '', customer_address: '', customer_email: '', date: '', due_date: '', service_date: '', description: '', amount: '',
   });
   const [klein, setKlein] = useState(data.settings.vat_mode === 'klein');
   const [sender, setSender] = useState<Sender | null>(null);
@@ -29,7 +29,7 @@ export default function ImportForm({ data, reload, notify, file, position, fromE
       setForm({
         number: s.number, customer_name: s.customer_name, customer_contact: s.customer_contact, customer_address: s.customer_address, customer_email: s.customer_email,
         date: s.date ?? '', due_date: s.date ? isoToday(days, s.date) : '', service_date: s.service_date, description: s.description,
-        amount: s.gross ? centsToInput(s.gross) : '', paid_date: '',
+        amount: s.gross ? centsToInput(s.gross) : '',
       });
       setKlein(s.klein);
       setSender(s.sender);
@@ -63,7 +63,7 @@ export default function ImportForm({ data, reload, notify, file, position, fromE
       body.append('file', file);
       await api('POST', '/invoices/import', body);
       await reload();
-      notify({ text: `Rechnung ${form.number} übernommen${form.paid_date ? ' und Einnahme gebucht' : '. Du findest sie unter Rechnungen'}.` });
+      notify({ text: `Rechnung ${form.number} übernommen. Du findest sie unter Rechnungen.` });
       onSaved();
     } catch (err) {
       setError(errorText(err));
@@ -76,7 +76,7 @@ export default function ImportForm({ data, reload, notify, file, position, fromE
       <form onSubmit={submit} className="space-y-5">
         {fromEntries && (
           <p className="text-sm text-stone-300">
-            Das ist eine deiner eigenen Rechnungen. Sie kommt zu deinen Rechnungen. Trag unten bei „Bezahlt am“ ein Datum ein, wenn das Geld schon da ist.
+            Das ist eine deiner eigenen Rechnungen. Sie kommt nur zu deinen Rechnungen, nicht in die Buchungen. Ist das Geld da, trag es selbst als Einnahme ein.
           </p>
         )}
         <ScanStatus status={status} message={scanMessage} />
@@ -96,9 +96,6 @@ export default function ImportForm({ data, reload, notify, file, position, fromE
             <Field label="Leistung"><input className="input" required maxLength={1000} value={form.description} onChange={(e) => set('description', e.target.value)} /></Field>
             <ServiceDateField value={form.service_date} onChange={(v) => set('service_date', v)} />
           </div>
-          <Field label="Bezahlt am" hint="Mit Datum wird die Einnahme gleich mitgebucht. Leer lassen, wenn das Geld noch nicht da ist.">
-            <input className="input" type="date" value={form.paid_date} onChange={(e) => set('paid_date', e.target.value)} />
-          </Field>
           {offerSender && (
             <label className="flex items-start gap-2.5 text-sm text-stone-300">
               <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-stone-200" checked={useSender} onChange={(e) => setUseSender(e.target.checked)} />

@@ -18,7 +18,7 @@ Die App läuft danach ohne Fenster im Hintergrund, bis der PC ausgeht. `start.ba
 
 Guthaben sind Einnahmen mit `credit_customer_id` (im Voraus bezahlt). Abzüge für erledigte Arbeit stehen in `credit_uses` und bewegen kein Geld. Der Server lässt ein Guthaben nie unter null fallen.
 
-Beträge werden als ganze Cent gespeichert. Abgeschlossene Rechnungen und ihre PDFs ändern sich nie mehr, sie können nur storniert werden.
+Beträge werden als ganze Cent gespeichert. Abgeschlossene Rechnungen und ihre PDFs ändern sich nie mehr, sie können nur storniert werden. Stornierte Rechnungen lassen sich aus der Ansicht löschen, Nummer und PDF bleiben dabei in `data/` aufbewahrt.
 
 ## Daten und Backups
 Alles liegt in `data/`: die Datenbank, Rechnungen und Belege (`files/`) und tägliche Kopien der Datenbank (`backups/`, die letzten 60).

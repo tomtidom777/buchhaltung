@@ -1,7 +1,7 @@
-import { FileText, Pencil } from 'lucide-react';
-import { pdfUrl, type Entry } from '../lib/api';
+import { Pencil } from 'lucide-react';
+import type { Entry } from '../lib/api';
 import { formatDate, formatEuro } from '../lib/money';
-import { Facts, Modal } from './ui';
+import { Facts, InvoicePreview, Modal } from './ui';
 
 export default function EntryDetail({ entry: e, onClose, onEdit }: { entry: Entry; onClose: () => void; onEdit: () => void }) {
   const url = (id: string) => `/api/attachments/${id}`;
@@ -13,9 +13,7 @@ export default function EntryDetail({ entry: e, onClose, onEdit }: { entry: Entr
           <p className="mt-1 break-words text-stone-300">{e.description}</p>
         </div>
         <Facts rows={[['Datum', formatDate(e.date)], ['Rechnung', e.invoice_number], ['Guthaben von', e.credit_customer_name], ['Notiz', e.note]]} />
-        {e.invoice_id && (
-          <a className="btn-secondary w-full" href={pdfUrl(e.invoice_id)} target="_blank" rel="noreferrer"><FileText className="h-4 w-4" />Rechnung öffnen</a>
-        )}
+        {e.invoice_id && <InvoicePreview id={e.invoice_id} title={`Rechnung ${e.invoice_number}`} />}
         {e.attachments.length > 0 && (
           <div className="space-y-2">
             <h3 className="text-xs text-stone-400">Anhänge</h3>

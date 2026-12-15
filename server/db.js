@@ -45,6 +45,11 @@ if (version < 3) {
   if (!columns.includes('credit_customer_id')) db.exec('ALTER TABLE entries ADD COLUMN credit_customer_id TEXT REFERENCES customers(id)');
   db.exec('PRAGMA user_version = 3');
 }
+if (version < 4) {
+  const columns = db.prepare('PRAGMA table_info(invoices)').all().map((c) => c.name);
+  if (!columns.includes('hidden_at')) db.exec('ALTER TABLE invoices ADD COLUMN hidden_at TEXT');
+  db.exec('PRAGMA user_version = 4');
+}
 
 export function transaction(fn) {
   db.exec('BEGIN IMMEDIATE');

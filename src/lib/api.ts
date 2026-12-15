@@ -14,6 +14,8 @@ export interface Invoice {
   customer_id: string | null; customer_name: string; customer_contact: string; customer_address: string; customer_email: string;
   date: string; service_date: string; due_date: string; items: Item[]; intro_text: string; outro_text: string;
   net: number; vat: number; gross: number; paid: number; imported: number;
+  /** Gesetzt, wenn die stornierte Rechnung aus der Ansicht gelöscht wurde */
+  hidden_at: string | null;
 }
 export interface Settings {
   company_name: string; address: string; email: string; phone: string; website: string; tax_number: string;

@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS invoices (
   cancels_id TEXT REFERENCES invoices(id),
   -- 1 = von außen hochgeladen, das PDF ist das Original
   imported INTEGER NOT NULL DEFAULT 0,
+  -- Stornierte Rechnungen lassen sich aus der Ansicht löschen, Nummer und PDF bleiben aufbewahrt
+  hidden_at TEXT,
   created_at TEXT NOT NULL,
   finalized_at TEXT
 );

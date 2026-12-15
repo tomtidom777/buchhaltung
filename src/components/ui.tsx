@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { LoaderCircle, Sparkles, X } from 'lucide-react';
-import { ApiError, errorText } from '../lib/api';
+import { ExternalLink, LoaderCircle, Sparkles, X } from 'lucide-react';
+import { ApiError, errorText, pdfUrl } from '../lib/api';
 import { dateToIso, formatDate } from '../lib/money';
 
 export function Field({ label, hint, className = '', children }: { label: string; hint?: string; className?: string; children: ReactNode }) {
@@ -104,6 +104,21 @@ export function UploadButton({ accept, camera, className, onFiles, children }: {
         }}
       />
     </label>
+  );
+}
+
+/** Zeigt die erste Seite einer Rechnung. Antippen öffnet das ganze PDF. */
+export function InvoicePreview({ id, title, children }: { id: string; title: string; children?: ReactNode }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [id]);
+  return (
+    <div className="overflow-hidden rounded-lg bg-white/5 text-sm">
+      <a href={pdfUrl(id)} target="_blank" rel="noreferrer" aria-label={`${title} öffnen`} className="block">
+        {!failed && <img src={`/api/invoices/${id}/vorschau.png`} alt={`Vorschau ${title}`} onError={() => setFailed(true)} className="h-72 w-full bg-black/40 object-contain" />}
+        <span className="flex items-center gap-2 px-3.5 py-2.5"><span className="min-w-0 flex-1 truncate underline decoration-white/20 underline-offset-4">{title}</span><ExternalLink className="h-4 w-4 shrink-0 text-stone-400" /></span>
+      </a>
+      {children}
+    </div>
   );
 }
 

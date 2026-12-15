@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ExternalLink, Trash2, Upload, X } from 'lucide-react';
+import { FileText, Trash2, Upload, X } from 'lucide-react';
 import type { PageProps } from '../App';
-import { api, errorText, pdfUrl, scanFile, type Attachment, type Entry, type ScannedEntry } from '../lib/api';
+import { api, errorText, scanFile, type Attachment, type Entry, type Invoice, type ScannedEntry } from '../lib/api';
 import { centsToInput, formatDate, formatEuro, isoToday, parseCents } from '../lib/money';
 import Scanner, { ScanButton } from './Scanner';
-import { ErrorText, Field, Modal, RECEIPT_TYPES, ScanStatus, scanError, UploadButton, useObjectUrl } from './ui';
+import { ErrorText, Field, InvoicePreview, Modal, RECEIPT_TYPES, ScanStatus, scanError, UploadButton, useObjectUrl } from './ui';
 
 const NEW_CUSTOMER = 'new';
 
@@ -41,6 +41,7 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
   const [files, setFiles] = useState<File[]>(file ? [file] : []);
   const [scan, setScan] = useState<'reading' | 'done' | 'failed' | null>(null);
   const [scanMessage, setScanMessage] = useState('');
+  const [choosing, setChoosing] = useState(false);
   const [photos, setPhotos] = useState<File[] | null>(null);
   const touched = useRef({ date: false, type: !file });
   const preview = useObjectUrl(files.find((f) => f.type.startsWith('image/')));
@@ -49,12 +50,20 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
 
   const invoices = data.invoices.filter((i) => i.kind === 'invoice' && (i.status === 'final' || i.id === initial.invoice_id));
 
-  const pickInvoice = (value: string) => {
-    setInvoiceId(value);
+  const suggestion = (value: string) => {
     const invoice = invoices.find((i) => i.id === value);
-    if (!invoice) return;
-    if (!amount && invoice.gross > invoice.paid) setAmount(centsToInput(invoice.gross - invoice.paid));
-    if (!description) setDescription(`Rechnung ${invoice.number}, ${invoice.customer_name}`);
+    return {
+      amount: invoice && invoice.gross > invoice.paid ? centsToInput(invoice.gross - invoice.paid) : '',
+      description: invoice ? `Rechnung ${invoice.number}, ${invoice.customer_name}` : '',
+    };
+  };
+  /** Füllt Betrag und Beschreibung, aber überschreibt nichts, was selbst eingetippt wurde. */
+  const pickInvoice = (value: string) => {
+    const before = suggestion(invoiceId);
+    const next = suggestion(value);
+    setInvoiceId(value);
+    if (!amount || amount === before.amount) setAmount(next.amount);
+    if (!description || description === before.description) setDescription(next.description);
   };
 
   const toggleCredit = (on: boolean) => {
@@ -96,6 +105,7 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
   const cents = parseCents(amount);
   const duplicate = !id && data.entries.find((e) => e.type === type && e.date === date && e.amount === cents);
 
+  const chosen = type === 'in' ? data.invoices.find((i) => i.id === invoiceId) : undefined;
   const linked = !id && type === 'in' && data.invoices.find((i) => i.id === invoiceId);
 
   const submit = async (e: FormEvent) => {
@@ -177,22 +187,6 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
             <input className="input" required maxLength={300} placeholder={type === 'in' ? 'z. B. Fotoshooting Müller' : 'z. B. Speicherkarten'} value={description} onChange={(e) => setDescription(e.target.value)} />
           </Field>
 
-          {type === 'in' && invoices.length > 0 && (
-            <div className="flex items-end gap-2">
-              <Field label="Eigene Rechnung" className="flex-1">
-                <select className="input" value={invoiceId} onChange={(e) => pickInvoice(e.target.value)}>
-                  <option value="">Keine</option>
-                  {invoices.map((i) => (
-                    <option key={i.id} value={i.id}>{i.number}, {i.customer_name}, {formatEuro(i.gross)}{i.paid >= i.gross ? ' (bezahlt)' : ''}</option>
-                  ))}
-                </select>
-              </Field>
-              {invoiceId && (
-                <a className="btn-secondary !px-3" href={pdfUrl(invoiceId)} target="_blank" rel="noreferrer" aria-label="Rechnung öffnen"><ExternalLink className="h-4 w-4" /></a>
-              )}
-            </div>
-          )}
-
           {type === 'in' && (
             <div className="space-y-3 rounded-lg border border-white/10 p-3.5">
               <label className="flex items-start gap-2.5 text-sm">
@@ -216,6 +210,13 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
 
           <div>
             <div className="mb-1.5 text-xs text-stone-400">Anhänge</div>
+            {chosen && (
+              <div className="mb-1.5">
+                <InvoicePreview id={chosen.id} title={`Rechnung ${chosen.number}, ${chosen.customer_name}`}>
+                  <button type="button" className="btn-danger w-full !rounded-none border-t border-white/5" onClick={() => pickInvoice('')}><X className="h-4 w-4" />Rechnung entfernen</button>
+                </InvoicePreview>
+              </div>
+            )}
             <ul className="space-y-1.5">
               {existing.map((a) => (
                 <FileRow
@@ -233,6 +234,9 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
             <div className="mt-1.5 grid grid-cols-2 gap-3">
               <ScanButton className="btn-secondary border-dashed" onFiles={setPhotos} />
               <UploadButton accept={RECEIPT_TYPES} className="btn-secondary border-dashed" onFiles={addFiles}><Upload className="h-4 w-4" />Datei wählen</UploadButton>
+              {type === 'in' && (
+                <button type="button" className="btn-secondary col-span-2 border-dashed" onClick={() => setChoosing(true)}><FileText className="h-4 w-4" />{chosen ? 'Andere Rechnung auswählen' : 'Aus Rechnungen auswählen'}</button>
+              )}
             </div>
           </div>
 
@@ -249,6 +253,16 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
           </div>
         </form>
       </Modal>
+      {choosing && (
+        <InvoicePicker
+          invoices={invoices}
+          onClose={() => setChoosing(false)}
+          onPick={(value) => {
+            pickInvoice(value);
+            setChoosing(false);
+          }}
+        />
+      )}
       {photos && (
         <Scanner
           initial={photos}
@@ -260,6 +274,25 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
         />
       )}
     </>
+  );
+}
+
+function InvoicePicker({ invoices, onPick, onClose }: { invoices: Invoice[]; onPick: (id: string) => void; onClose: () => void }) {
+  return (
+    <Modal title="Rechnung auswählen" onClose={onClose}>
+      {invoices.length === 0 ? <p className="text-sm text-stone-300">Es gibt noch keine abgeschlossene Rechnung. Schreib eine unter „Rechnungen“ oder lade dort eine hoch.</p> : (
+        <ul className="divide-y divide-white/5 border-y border-white/5">
+          {invoices.map((i) => (
+            <li key={i.id}>
+              <button type="button" onClick={() => onPick(i.id)} className="flex w-full items-center justify-between gap-4 py-3 text-left text-sm hover:bg-white/[0.03]">
+                <span className="min-w-0"><span className="block truncate">{i.customer_name}</span><span className="text-xs tabular-nums text-stone-400">{i.number} · {formatDate(i.date)}</span></span>
+                <span className="shrink-0 text-right tabular-nums">{formatEuro(i.gross)}{i.paid >= i.gross && <span className="block text-xs text-emerald-400">Bezahlt</span>}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Modal>
   );
 }
 

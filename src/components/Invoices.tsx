@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download, ExternalLink, Pencil, Plus, Upload } from 'lucide-react';
+import { Download, ExternalLink, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import type { PageProps } from '../App';
 import { api, errorText, pdfUrl, type Invoice } from '../lib/api';
 import { formatDate, formatEuro, isoToday, numberToInput } from '../lib/money';
@@ -18,7 +18,7 @@ export function statusOf(i: Invoice): [string, string] {
 }
 
 export default function Invoices(props: PageProps) {
-  const { invoices } = props.data;
+  const invoices = props.data.invoices.filter((i) => !i.hidden_at);
   const [form, setForm] = useState<Invoice | 'new' | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [payment, setPayment] = useState<EntryDraft | null>(null);
@@ -95,11 +95,13 @@ export default function Invoices(props: PageProps) {
 
 function InvoiceDetail({ data, invoice: i, reload, notify, onClose, onPay, onEdit }: PageProps & { invoice: Invoice; onClose: () => void; onPay: () => void; onEdit: () => void }) {
   const [confirming, setConfirming] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [label, color] = statusOf(i);
   const active = i.kind === 'invoice' && i.status === 'final';
   const draft = i.status === 'draft';
+  const cancelled = i.kind === 'storno' || i.status === 'cancelled';
   const payments = data.entries.filter((e) => e.invoice_id === i.id);
 
   const cancel = async () => {
@@ -109,6 +111,20 @@ function InvoiceDetail({ data, invoice: i, reload, notify, onClose, onPay, onEdi
       const { number } = await api<{ number: string }>('POST', `/invoices/${i.id}/cancel`, { date: isoToday() });
       await reload();
       notify({ text: `Storniert mit ${number}.` });
+      onClose();
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+
+  const hide = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await api('POST', `/invoices/${i.id}/hide`);
+      await reload();
+      notify({ text: 'Aus der Ansicht gelöscht.', undo: () => api('POST', `/invoices/${i.id}/show`) });
       onClose();
     } catch (err) {
       setError(errorText(err));
@@ -155,6 +171,19 @@ function InvoiceDetail({ data, invoice: i, reload, notify, onClose, onPay, onEdi
       <div className="mt-4 space-y-3">
         <ErrorText>{error}</ErrorText>
         {active && !confirming && <button className="btn-danger w-full" onClick={() => setConfirming(true)}>Rechnung stornieren</button>}
+        {cancelled && !removing && <button className="btn-danger w-full" onClick={() => setRemoving(true)}><Trash2 className="h-4 w-4" />Aus der Ansicht löschen</button>}
+        {removing && (
+          <div className="rounded-lg border border-white/10 p-4 text-sm">
+            <p className="mb-3 text-stone-300">
+              Die Rechnung und ihr Storno verschwinden zusammen aus der Liste. Die PDFs bleiben im Backup aufbewahrt.
+              {payments.length > 0 && ' Die gebuchte Zahlung bleibt stehen.'}
+            </p>
+            <div className="flex gap-3">
+              <button className="btn-secondary flex-1" onClick={() => setRemoving(false)}>Abbrechen</button>
+              <button className="btn flex-1 bg-red-600 text-white hover:bg-red-500" disabled={busy} onClick={hide}>Löschen</button>
+            </div>
+          </div>
+        )}
         {confirming && (
           <div className="rounded-lg border border-white/10 p-4 text-sm">
             <p className="mb-3 text-stone-300">

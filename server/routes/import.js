@@ -31,6 +31,7 @@ router.post('/scan', upload.single('file'), wrap(async (req, res) => {
 
 const SENDER_FIELDS = ['company_name', 'address', 'email', 'phone', 'website', 'tax_number', 'bank_name', 'iban', 'bic'];
 
+/** Legt nur die Rechnung ab. Den Zahlungseingang trägt der Benutzer selbst als Einnahme ein. */
 router.post('/invoices/import', upload.single('file'), wrap((req, res) => {
   if (!req.file || detectType(req.file.buffer)?.[1] !== 'pdf') throw bad('Bitte die Rechnung als PDF hochladen.');
   let b;
@@ -50,7 +51,6 @@ router.post('/invoices/import', upload.single('file'), wrap((req, res) => {
   const service = text(b.service_date, 'Leistungsdatum', { max: 60 });
   const description = text(b.description, 'Leistung', { required: true, max: 1000 });
   const gross = integer(b.gross, 'Betrag', 1, 1e11);
-  const paidDate = b.paid_date ? isoDate(b.paid_date, 'Zahlungsdatum') : null;
   if (db.prepare('SELECT 1 FROM invoices WHERE number = ?').get(number)) throw new HttpError(409, `Die Rechnung ${number} ist schon vorhanden.`);
 
   const settings = getSettings();
@@ -72,10 +72,6 @@ router.post('/invoices/import', upload.single('file'), wrap((req, res) => {
         vat_mode, vat_rate, net, vat, gross, pdf_file, imported, created_at, finalized_at) VALUES (?, 'final', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`)
         .run(id, number, customer, name, contact, address, email, date, service, due, JSON.stringify([{ description, quantity: 1, unit: '', unit_price: net }]),
           mode, settings.vat_rate, net, gross - net, gross, file, now, now);
-      if (paidDate) {
-        db.prepare(`INSERT INTO entries (id, type, date, amount, description, invoice_id, created_at, updated_at) VALUES (?, 'in', ?, ?, ?, ?, ?, ?)`)
-          .run(crypto.randomUUID(), paidDate, gross, `Rechnung ${number}, ${name}`.slice(0, 300), id, now, now);
-      }
       // Neue Rechnungen zählen hinter der höchsten hochgeladenen Nummer weiter.
       const used = numberFrom(settings.number_format, number);
       if (used && used >= settings.next_number) db.prepare('UPDATE settings SET next_number = ? WHERE id = 1').run(used + 1);

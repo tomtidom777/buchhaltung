@@ -59,7 +59,7 @@ export default function Customers(props: PageProps) {
 }
 
 function CustomerDetail({ data, customer: c, onCredit, onClose, onEdit }: PageProps & { customer: Customer; onCredit: () => void; onClose: () => void; onEdit: () => void }) {
-  const invoices = data.invoices.filter((i) => i.customer_id === c.id);
+  const invoices = data.invoices.filter((i) => i.customer_id === c.id && !i.hidden_at);
   const link = 'underline decoration-white/20 underline-offset-4';
   return (
     <Modal title={c.name} onClose={onClose}>
