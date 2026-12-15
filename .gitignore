@@ -1,0 +1,8 @@
+node_modules
+dist
+# Finanzdaten und Zugangsdaten gehoeren NIE auf GitHub
+data
+.env
+*.db
+*.db-*
+*.zip

@@ -1,0 +1,27 @@
+# Buchhaltung
+
+Einnahmen, Ausgaben und Rechnungen für krause.productions. Ein Benutzer, nutzbar am PC und Handy.
+
+## Auf dem PC starten
+`start.bat` doppelklicken, dann http://localhost:3100 öffnen. Benutzername und Passwort stehen in `.env`.
+
+## Aufbau
+- `server/`: Node.js und Express, SQLite über das eingebaute `node:sqlite`
+- `server/lib/pdf.js`: Layout der Rechnungen
+- `server/lib/ocr.js` und `scan.js`: Belege lesen und deuten (Tesseract, läuft lokal, kein fremder Dienst)
+- `src/`: Oberfläche mit React und Tailwind
+- `npm test`: spielt den ganzen Ablauf mit einem leeren Testordner durch
+- `npm run dev`: Entwicklung mit automatischem Neuladen
+
+Beträge werden als ganze Cent gespeichert. Abgeschlossene Rechnungen und ihre PDFs ändern sich nie mehr, sie können nur storniert werden.
+
+## Daten und Backups
+Alles liegt in `data/`: die Datenbank, Rechnungen und Belege (`files/`) und tägliche Kopien der Datenbank (`backups/`, die letzten 60).
+Unter Einstellungen gibt es zusätzlich ein Komplett-Backup als ZIP. `data/` und `.env` gehören nicht auf GitHub.
+
+**Wiederherstellen:** App beenden, in `data/` die Dateien `buchhaltung.db`, `buchhaltung.db-wal` und `buchhaltung.db-shm` beiseitelegen, dann den Ordner `data` aus dem ZIP an seine Stelle kopieren und neu starten.
+
+## Auf den Server
+1. `docker_push.bat` baut das Image und schiebt es in die Registry.
+2. Auf dem Server `docker-compose.yml` und eine `.env` mit `ADMIN_USERNAME` und `ADMIN_PASSWORD` in einen eigenen Ordner legen, dann `docker compose up -d`.
+3. Bei Strato eine Subdomain auf den Server zeigen lassen und im Nginx Proxy Manager auf Port 3100 weiterleiten, mit SSL-Zertifikat und „Force SSL“.

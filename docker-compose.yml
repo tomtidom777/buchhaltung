@@ -1,0 +1,19 @@
+# Fuer den Server: diese Datei und eine .env mit ADMIN_USERNAME / ADMIN_PASSWORD
+# in einen eigenen Ordner legen, dann:
+#   docker compose pull && docker compose up -d
+services:
+  buchhaltung:
+    image: ${BUCHHALTUNG_IMAGE:-100.68.13.43:5000/krause-buchhaltung:latest}
+    container_name: krause-buchhaltung
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3100}:3100"
+    environment:
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Bitte ADMIN_PASSWORD in der .env setzen}
+      # Hinter genau einem Proxy (Nginx Proxy Manager)
+      TRUST_PROXY: 1
+      TZ: Europe/Berlin
+    volumes:
+      # Datenbank, Rechnungen, Belege und taegliche Backups
+      - ${DATA_HOST_DIR:-./data}:/app/data

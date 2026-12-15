@@ -1,0 +1,39 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+  body {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    background-color: #0a0a0a;
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-stone-400;
+  }
+}
+
+@layer components {
+  /* 16px auf dem Handy: sonst zoomt iOS beim Antippen in das Feld hinein. */
+  .input {
+    @apply block w-full min-w-0 rounded-lg border border-white/15 bg-transparent px-3.5 py-2.5 text-base text-stone-100 placeholder:text-stone-500 focus:border-stone-400 focus:outline-none sm:text-sm;
+  }
+  select.input option {
+    background-color: #1c1917;
+  }
+  .btn {
+    @apply inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn bg-stone-100 text-stone-900 hover:bg-white;
+  }
+  .btn-secondary {
+    @apply btn border border-white/15 text-stone-200 hover:bg-white/5;
+  }
+  .btn-danger {
+    @apply btn text-red-400 hover:bg-red-500/10;
+  }
+}

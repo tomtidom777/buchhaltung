@@ -1,0 +1,220 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Camera, ExternalLink, Trash2, X } from 'lucide-react';
+import type { PageProps } from '../App';
+import { api, errorText, pdfUrl, scanFile, type Attachment, type Entry, type ScannedEntry } from '../lib/api';
+import { centsToInput, formatDate, formatEuro, isoToday, parseCents } from '../lib/money';
+import { ErrorText, Field, Modal, ScanStatus, scanError, UploadButton, useObjectUrl } from './ui';
+
+export type EntryDraft = Partial<Omit<Entry, 'id'>> & { type: 'in' | 'out' };
+
+interface Props extends PageProps {
+  initial: Entry | EntryDraft;
+  /** Hochgeladener Beleg, aus dem die Felder gefüllt werden */
+  file?: File;
+  position?: string;
+  /** Der Beleg ist eine eigene Rechnung, die noch nicht unter „Rechnungen“ steht */
+  onOwnInvoice?: () => void;
+  onClose: () => void;
+  onSaved?: () => void;
+}
+
+export default function EntryForm({ data, reload, notify, initial, file, position = '', onOwnInvoice, onClose, onSaved = onClose }: Props) {
+  // Nach dem ersten Speichern bekannt: schlägt danach nur der Upload fehl, entsteht keine doppelte Buchung.
+  const [id, setId] = useState('id' in initial ? initial.id : null);
+  const [type, setType] = useState(initial.type);
+  const [date, setDate] = useState(initial.date ?? isoToday());
+  const [amount, setAmount] = useState(initial.amount ? centsToInput(initial.amount) : '');
+  const [description, setDescription] = useState(initial.description ?? '');
+  const [note, setNote] = useState(initial.note ?? '');
+  const [invoiceId, setInvoiceId] = useState(initial.invoice_id ?? '');
+  const [existing, setExisting] = useState<Attachment[]>(initial.attachments ?? []);
+  const [removed, setRemoved] = useState<string[]>([]);
+  const [files, setFiles] = useState<File[]>(file ? [file] : []);
+  const [scan, setScan] = useState<'reading' | 'done' | 'failed' | null>(null);
+  const [scanMessage, setScanMessage] = useState('');
+  const touched = useRef({ date: false, type: !file });
+  const preview = useObjectUrl(files.find((f) => f.type.startsWith('image/')));
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const invoices = data.invoices.filter((i) => i.kind === 'invoice' && (i.status === 'final' || i.id === initial.invoice_id));
+
+  const pickInvoice = (value: string) => {
+    setInvoiceId(value);
+    const invoice = invoices.find((i) => i.id === value);
+    if (!invoice) return;
+    if (!amount && invoice.gross > invoice.paid) setAmount(centsToInput(invoice.gross - invoice.paid));
+    if (!description) setDescription(`Rechnung ${invoice.number}, ${invoice.customer_name}`);
+  };
+
+  /** Füllt nur Felder, die noch leer oder unberührt sind. */
+  const readReceipt = async (receipt: File) => {
+    setScan('reading');
+    setScanMessage('');
+    try {
+      const s = await scanFile<ScannedEntry>(receipt, 'entry');
+      if (s.own_invoice && !s.invoice_id && receipt.type === 'application/pdf' && onOwnInvoice) return onOwnInvoice();
+      setAmount((v) => v || (s.amount ? centsToInput(s.amount) : ''));
+      setDescription((v) => v || s.description);
+      if (s.date && !touched.current.date) setDate(s.date);
+      if (!touched.current.type) setType(s.type);
+      if (s.invoice_id) setInvoiceId((v) => v || s.invoice_id!);
+      setScan(s.amount || s.description || s.date ? 'done' : 'failed');
+    } catch (err) {
+      setScanMessage(scanError(err));
+      setScan('failed');
+    }
+  };
+
+  useEffect(() => {
+    if (file) readReceipt(file);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [file]);
+
+  const addFiles = (picked: File[]) => {
+    setFiles([...files, ...picked].slice(0, 10));
+    if (!id && !files.length && (!amount || !description)) readReceipt(picked[0]);
+  };
+
+  const cents = parseCents(amount);
+  const duplicate = !id && data.entries.find((e) => e.type === type && e.date === date && e.amount === cents);
+
+  const linked = !id && type === 'in' && data.invoices.find((i) => i.id === invoiceId);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!cents || cents <= 0) return setError('Bitte einen Betrag eingeben, zum Beispiel 49,90.');
+    setBusy(true);
+    setError('');
+    const body = { type, date, amount: cents, description, note, invoice_id: type === 'in' ? invoiceId || null : null };
+    try {
+      let entryId = id;
+      if (entryId) await api('PUT', `/entries/${entryId}`, body);
+      else {
+        entryId = (await api<{ id: string }>('POST', '/entries', body)).id;
+        setId(entryId);
+      }
+      for (const a of removed) {
+        await api('DELETE', `/attachments/${a}`);
+        setRemoved((list) => list.filter((r) => r !== a));
+      }
+      if (files.length) {
+        const form = new FormData();
+        files.forEach((f) => form.append('files', f));
+        await api('POST', `/entries/${entryId}/attachments`, form);
+        setFiles([]);
+      }
+      await reload();
+      notify({ text: 'Buchung gespeichert.' });
+      onSaved();
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+      reload();
+    }
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await api('DELETE', `/entries/${id}`);
+      await reload();
+      notify({ text: 'Buchung gelöscht.', undo: () => api('POST', `/entries/${id}/restore`) });
+      onClose();
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal unsaved={Boolean(file)} title={`${type === 'in' ? 'Einnahme' : 'Ausgabe'}${id ? ' bearbeiten' : ''}${position}`} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4">
+        {scan && <ScanStatus status={scan} message={scanMessage} />}
+        {preview && <a href={preview} target="_blank" rel="noreferrer" className="block"><img src={preview} alt="Vorschau des Belegs" className="max-h-52 w-full rounded-lg bg-black/40 object-contain" /></a>}
+        <div className="grid grid-cols-2 gap-1 rounded-lg border border-white/10 p-1" role="group" aria-label="Art der Buchung">
+          {(['in', 'out'] as const).map((t) => (
+            <button key={t} type="button" aria-pressed={type === t} onClick={() => { touched.current.type = true; setType(t); }} className={`rounded-md py-2 text-sm ${type === t ? 'bg-white/10 text-stone-100' : 'text-stone-400'}`}>
+              {t === 'in' ? 'Einnahme' : 'Ausgabe'}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Betrag in €">
+            <input className="input tabular-nums" inputMode="decimal" placeholder="0,00" required data-autofocus={id ? undefined : ''} value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </Field>
+          <Field label="Datum">
+            <input className="input" type="date" required value={date} onChange={(e) => { touched.current.date = true; setDate(e.target.value); }} />
+          </Field>
+        </div>
+
+        <Field label="Beschreibung">
+          <input className="input" required maxLength={300} placeholder={type === 'in' ? 'z. B. Fotoshooting Müller' : 'z. B. Speicherkarten'} value={description} onChange={(e) => setDescription(e.target.value)} />
+        </Field>
+
+        {type === 'in' && invoices.length > 0 && (
+          <div className="flex items-end gap-2">
+            <Field label="Eigene Rechnung" className="flex-1">
+              <select className="input" value={invoiceId} onChange={(e) => pickInvoice(e.target.value)}>
+                <option value="">Keine</option>
+                {invoices.map((i) => (
+                  <option key={i.id} value={i.id}>{i.number}, {i.customer_name}, {formatEuro(i.gross)}{i.paid >= i.gross ? ' (bezahlt)' : ''}</option>
+                ))}
+              </select>
+            </Field>
+            {invoiceId && (
+              <a className="btn-secondary !px-3" href={pdfUrl(invoiceId)} target="_blank" rel="noreferrer" aria-label="Rechnung öffnen"><ExternalLink className="h-4 w-4" /></a>
+            )}
+          </div>
+        )}
+
+        <div>
+          <div className="mb-1.5 text-xs text-stone-400">Anhänge</div>
+          <ul className="space-y-1.5">
+            {existing.map((a) => (
+              <FileRow
+                key={a.id}
+                name={a.name}
+                href={`/api/attachments/${a.id}`}
+                onRemove={() => {
+                  setExisting(existing.filter((x) => x !== a));
+                  setRemoved([...removed, a.id]);
+                }}
+              />
+            ))}
+            {files.map((f, i) => <FileRow key={`${f.name}-${i}`} name={f.name} onRemove={() => setFiles(files.filter((x) => x !== f))} />)}
+          </ul>
+          <UploadButton accept="application/pdf,image/jpeg,image/png,image/webp" className="btn-secondary mt-1.5 w-full border-dashed" onFiles={addFiles}>
+            <Camera className="h-4 w-4" />Foto oder PDF hinzufügen
+          </UploadButton>
+        </div>
+
+        <Field label="Notiz (optional)">
+          <textarea className="input" rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+        </Field>
+
+        {linked && linked.paid >= linked.gross && <p className="text-sm text-amber-300">Rechnung {linked.number} ist schon vollständig als bezahlt gebucht.</p>}
+        {duplicate && <p className="text-sm text-amber-300">Am {formatDate(date)} gibt es schon eine Buchung über {formatEuro(duplicate.amount)}: {duplicate.description}</p>}
+        <ErrorText>{error}</ErrorText>
+        <div className="flex gap-3">
+          {id && <button type="button" className="btn-danger" disabled={busy} onClick={remove}><Trash2 className="h-4 w-4" />Löschen</button>}
+          <button className="btn-primary flex-1" disabled={busy}>{busy ? 'Speichert …' : 'Speichern'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function FileRow({ name, href, onRemove }: { name: string; href?: string; onRemove: () => void }) {
+  return (
+    <li className="flex items-center rounded-lg bg-white/5 pl-3.5 text-sm">
+      {href ? (
+        <a href={href} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate py-2.5 underline decoration-white/20 underline-offset-4">{name}</a>
+      ) : (
+        <span className="min-w-0 flex-1 truncate py-2.5">{name}</span>
+      )}
+      <button type="button" aria-label={`${name} entfernen`} onClick={onRemove} className="p-3 text-stone-400 hover:text-red-400"><X className="h-4 w-4" /></button>
+    </li>
+  );
+}

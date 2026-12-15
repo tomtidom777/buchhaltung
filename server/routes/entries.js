@@ -1,0 +1,116 @@
+// Buchungen und ihre Anhänge. Löschen blendet nur aus, damit es rückgängig gemacht werden kann.
+import { Router } from 'express';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { db, transaction } from '../db.js';
+import { env } from '../env.js';
+import { bad, integer, isoDate, notFound, text, wrap } from '../lib/http.js';
+import { detectType, fileName, upload } from '../lib/upload.js';
+
+const router = Router();
+
+function parseEntry(b = {}) {
+  if (b.type !== 'in' && b.type !== 'out') throw bad('Bitte Einnahme oder Ausgabe wählen.');
+  let invoiceId = b.invoice_id || null;
+  if (invoiceId) {
+    const invoice = db.prepare('SELECT kind, status FROM invoices WHERE id = ?').get(String(invoiceId));
+    if (!invoice || invoice.status === 'draft' || invoice.kind !== 'invoice') throw bad('Diese Rechnung kann nicht verknüpft werden.');
+    if (b.type !== 'in') throw bad('Eigene Rechnungen lassen sich nur mit Einnahmen verknüpfen.');
+    invoiceId = String(invoiceId);
+  }
+  return [
+    b.type,
+    isoDate(b.date, 'Datum'),
+    integer(b.amount, 'Betrag', 1, 1e11),
+    text(b.description, 'Beschreibung', { required: true, max: 300 }),
+    text(b.note, 'Notiz'),
+    invoiceId,
+  ];
+}
+
+router.get('/entries', (_req, res) => {
+  const attachments = Map.groupBy(
+    db.prepare('SELECT id, entry_id, name, mime, size FROM attachments WHERE deleted_at IS NULL ORDER BY created_at').all(),
+    (a) => a.entry_id,
+  );
+  const rows = db.prepare(`
+    SELECT e.id, e.type, e.date, e.amount, e.description, e.note, e.invoice_id, i.number AS invoice_number
+    FROM entries e LEFT JOIN invoices i ON i.id = e.invoice_id
+    WHERE e.deleted_at IS NULL ORDER BY e.date DESC, e.created_at DESC`).all();
+  res.json(rows.map((e) => ({ ...e, attachments: attachments.get(e.id) ?? [] })));
+});
+
+router.post('/entries', wrap((req, res) => {
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  db.prepare(`INSERT INTO entries (type, date, amount, description, note, invoice_id, id, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(...parseEntry(req.body), id, now, now);
+  res.status(201).json({ id });
+}));
+
+router.put('/entries/:id', wrap((req, res) => {
+  const { changes } = db.prepare(`UPDATE entries SET type = ?, date = ?, amount = ?, description = ?, note = ?, invoice_id = ?, updated_at = ?
+    WHERE id = ? AND deleted_at IS NULL`).run(...parseEntry(req.body), new Date().toISOString(), req.params.id);
+  if (!changes) throw notFound();
+  res.json({ ok: true });
+}));
+
+router.delete('/entries/:id', wrap((req, res) => {
+  const { changes } = db.prepare('UPDATE entries SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL')
+    .run(new Date().toISOString(), req.params.id);
+  if (!changes) throw notFound();
+  res.json({ ok: true });
+}));
+
+router.post('/entries/:id/restore', wrap((req, res) => {
+  const { changes } = db.prepare('UPDATE entries SET deleted_at = NULL WHERE id = ?').run(req.params.id);
+  if (!changes) throw notFound();
+  res.json({ ok: true });
+}));
+
+router.post('/entries/:id/attachments', upload.array('files'), wrap((req, res) => {
+  if (!db.prepare('SELECT 1 FROM entries WHERE id = ? AND deleted_at IS NULL').get(req.params.id)) throw notFound();
+  if (!req.files?.length) throw bad('Keine Datei ausgewählt.');
+  const files = req.files.map((f) => {
+    const name = fileName(f);
+    const type = detectType(f.buffer);
+    if (!type) throw bad(`„${name}“ ist kein PDF und kein Bild.`);
+    const id = crypto.randomUUID();
+    return { id, name, mime: type[0], size: f.size, file: `beleg-${id}.${type[1]}`, buffer: f.buffer };
+  });
+  const written = [];
+  try {
+    for (const f of files) {
+      const target = path.join(env.filesDir, f.file);
+      written.push(target);
+      fs.writeFileSync(target, f.buffer);
+    }
+    transaction(() => {
+      const insert = db.prepare('INSERT INTO attachments (id, entry_id, name, mime, size, file, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+      for (const f of files) insert.run(f.id, req.params.id, f.name, f.mime, f.size, f.file, new Date().toISOString());
+    });
+  } catch (err) {
+    for (const target of written) fs.rmSync(target, { force: true });
+    throw err;
+  }
+  res.status(201).json({ ok: true });
+}));
+
+router.get('/attachments/:id', wrap((req, res) => {
+  const a = db.prepare('SELECT * FROM attachments WHERE id = ? AND deleted_at IS NULL').get(req.params.id);
+  if (!a) throw notFound();
+  res.removeHeader('Content-Security-Policy'); // stört sonst die PDF-Anzeige mancher Browser
+  res.set('Content-Type', a.mime);
+  res.set('Content-Disposition', `${a.mime === 'image/heic' ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(a.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`);
+  res.sendFile(path.join(env.filesDir, a.file), { cacheControl: false });
+}));
+
+router.delete('/attachments/:id', wrap((req, res) => {
+  const { changes } = db.prepare('UPDATE attachments SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL')
+    .run(new Date().toISOString(), req.params.id);
+  if (!changes) throw notFound();
+  res.json({ ok: true });
+}));
+
+export default router;
