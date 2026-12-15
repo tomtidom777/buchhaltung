@@ -17,8 +17,12 @@ export function statusOf(i: Invoice): [string, string] {
   return [i.paid > 0 ? 'Teilweise bezahlt' : 'Offen', 'text-amber-300'];
 }
 
+const isCancelled = (i: Invoice) => i.kind === 'storno' || i.status === 'cancelled';
+
 export default function Invoices(props: PageProps) {
   const invoices = props.data.invoices.filter((i) => !i.hidden_at);
+  const [showCancelled, setShowCancelled] = useState(false);
+  const shown = invoices.filter((i) => isCancelled(i) === showCancelled);
   const [form, setForm] = useState<Invoice | 'new' | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [payment, setPayment] = useState<EntryDraft | null>(null);
@@ -44,9 +48,19 @@ export default function Invoices(props: PageProps) {
         </div>
       </div>
 
-      {invoices.length === 0 ? <Empty>Noch keine Rechnungen. Lade deine bisherigen Rechnungen als PDF hoch, dann übernimmt die App auch gleich deine Absenderdaten.</Empty> : (
+      {invoices.length > 0 && (
+        <div className="mb-4 grid grid-cols-2 gap-1 rounded-lg border border-white/10 p-1" role="group" aria-label="Ansicht">
+          {([[false, 'Rechnungen'], [true, 'Storniert']] as const).map(([value, label]) => (
+            <button key={label} type="button" aria-pressed={showCancelled === value} className={`rounded-md px-2 py-2 text-sm ${showCancelled === value ? 'bg-white/10 text-stone-100' : 'text-stone-400 hover:text-stone-200'}`} onClick={() => setShowCancelled(value)}>
+              {label} ({invoices.filter((i) => isCancelled(i) === value).length})
+            </button>
+          ))}
+        </div>
+      )}
+
+      {invoices.length === 0 ? <Empty>Noch keine Rechnungen. Lade deine bisherigen Rechnungen als PDF hoch, dann übernimmt die App auch gleich deine Absenderdaten.</Empty> : shown.length === 0 ? <Empty>{showCancelled ? 'Keine stornierten Rechnungen.' : 'Keine aktuellen Rechnungen.'}</Empty> : (
         <ul className="divide-y divide-white/5 border-y border-white/5">
-          {invoices.map((i) => {
+          {shown.map((i) => {
             const [label, color] = statusOf(i);
             return (
               <li key={i.id}>
@@ -101,7 +115,7 @@ function InvoiceDetail({ data, invoice: i, reload, notify, onClose, onPay, onEdi
   const [label, color] = statusOf(i);
   const active = i.kind === 'invoice' && i.status === 'final';
   const draft = i.status === 'draft';
-  const cancelled = i.kind === 'storno' || i.status === 'cancelled';
+  const cancelled = isCancelled(i);
   const payments = data.entries.filter((e) => e.invoice_id === i.id);
 
   const cancel = async () => {
@@ -110,7 +124,7 @@ function InvoiceDetail({ data, invoice: i, reload, notify, onClose, onPay, onEdi
     try {
       const { number } = await api<{ number: string }>('POST', `/invoices/${i.id}/cancel`, { date: isoToday() });
       await reload();
-      notify({ text: `Storniert mit ${number}.` });
+      notify({ text: `Storniert mit ${number}. Du findest beide unter „Storniert“.` });
       onClose();
     } catch (err) {
       setError(errorText(err));
