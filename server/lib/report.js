@@ -4,6 +4,10 @@ import { BOTTOM, INK, LEADING, LEFT, MUTED, NAVY, openDocument, RIGHT, SOFT, WID
 
 const TEXT_LEFT = 122;
 const TEXT_WIDTH = 320;
+const GREEN = '#047857';
+
+/** Betrag mit Vorzeichen: +500,00 € oder −12,50 € */
+const signed = (cents) => `${cents > 0 ? '+' : cents < 0 ? '−' : ''}${formatEuro(Math.abs(cents))}`;
 
 /** type: 'all', 'in' oder 'out'. entries sind nach Datum sortiert. */
 export function renderReport({ from, to, type, entries }, settings) {
@@ -34,47 +38,40 @@ export function renderReport({ from, to, type, entries }, settings) {
     doc.addPage();
     y = 48;
   };
-  const section = (name, kind) => {
-    const list = entries.filter((e) => e.type === kind);
-    const head = () => {
-      doc.rect(LEFT, y, WIDTH, 24).fill('#f5f8fc');
-      rule(y);
-      rule(y + 24);
-      const style = { size: 8, bold: true, color: MUTED };
-      write('DATUM', 48, y + 15, style);
-      write('BESCHREIBUNG', TEXT_LEFT, y + 15, style);
-      right('BETRAG', RIGHT - 6, y + 15, style);
-      y += 24;
-    };
-    if (y + 120 > BOTTOM) newPage();
-    y += 32;
-    write(name, LEFT, y, { size: 13, bold: true });
-    y += 11;
-    head();
-    for (const e of list) {
-      doc.font('regular').fontSize(10);
-      const height = doc.heightOfString(e.description, { width: TEXT_WIDTH, lineGap: LEADING - doc.currentLineHeight(true) });
-      if (y + height + 9 > BOTTOM) {
-        newPage();
-        head();
-      }
-      write(formatDate(e.date), 48, y + 15);
-      write(e.description, TEXT_LEFT, y + 15, { width: TEXT_WIDTH });
-      right(formatEuro(e.amount), RIGHT - 6, y + 15);
-      y += height + 9;
-      rule(y, LEFT, '#eef2f7');
-    }
-    if (!list.length) {
-      write('Keine Buchungen in diesem Zeitraum.', 48, y + 17, { color: MUTED });
-      y += 25;
-    }
-    if (y + 26 > BOTTOM) newPage();
-    write(`${name} gesamt`, 48, y + 19, { size: 11, bold: true });
-    right(formatEuro(sumOf(list, kind)), RIGHT - 6, y + 19, { size: 11, bold: true });
-    y += 26;
+  const head = () => {
+    doc.rect(LEFT, y, WIDTH, 24).fill('#f5f8fc');
+    rule(y);
+    rule(y + 24);
+    const style = { size: 8, bold: true, color: MUTED };
+    write('DATUM', 48, y + 15, style);
+    write('BESCHREIBUNG', TEXT_LEFT, y + 15, style);
+    right('BETRAG', RIGHT - 6, y + 15, style);
+    y += 24;
   };
-  if (type !== 'in') section('Ausgaben', 'out');
-  if (type !== 'out') section('Einnahmen', 'in');
+
+  // Eine gemeinsame Tabelle nach Datum, Einnahmen mit Plus und Ausgaben mit Minus
+  y += 28;
+  head();
+  for (const e of entries) {
+    doc.font('regular').fontSize(10);
+    const height = doc.heightOfString(e.description, { width: TEXT_WIDTH, lineGap: LEADING - doc.currentLineHeight(true) });
+    if (y + height + 9 > BOTTOM) {
+      newPage();
+      head();
+    }
+    write(formatDate(e.date), 48, y + 15);
+    write(e.description, TEXT_LEFT, y + 15, { width: TEXT_WIDTH });
+    right(signed(e.type === 'in' ? e.amount : -e.amount), RIGHT - 6, y + 15, { color: e.type === 'in' ? GREEN : INK });
+    y += height + 9;
+    rule(y, LEFT, '#eef2f7');
+  }
+  if (!entries.length) {
+    write('Keine Buchungen in diesem Zeitraum.', 48, y + 17, { color: MUTED });
+    y += 25;
+  }
+  if (y + 26 > BOTTOM) newPage();
+  write(type === 'all' ? 'Ergebnis' : `${title} gesamt`, 48, y + 19, { size: 11, bold: true });
+  right(signed(sumOf(entries, 'in') - sumOf(entries, 'out')), RIGHT - 6, y + 19, { size: 11, bold: true });
 
   footer();
   doc.end();

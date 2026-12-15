@@ -374,7 +374,8 @@ test('Übersicht als PDF enthält genau den Zeitraum', async () => {
     return (await readText(res.body, 'application/pdf')).flat().map((l) => l.text).join('\n');
   };
   const all = await textOf('from=2024-03-01&to=2024-03-31');
-  for (const part of ['01.03.2024 bis 31.03.2024', 'Erster Tag', 'Letzter Tag', '12,50', '500,00', '487,50']) assert.ok(all.includes(part), part);
+  for (const part of ['01.03.2024 bis 31.03.2024', 'Erster Tag', 'Letzter Tag', '−12,50', '+500,00', '+487,50']) assert.ok(all.includes(part), part);
+  assert.equal(all.match(/BESCHREIBUNG/g).length, 1, 'eine gemeinsame Tabelle');
   assert.ok(!/Davor|Danach/.test(all));
   const costs = await textOf('from=2024-03-01&to=2024-03-31&type=out');
   assert.ok(costs.includes('Erster Tag') && !costs.includes('Letzter Tag'));
