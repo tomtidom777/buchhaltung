@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import PDFDocument from 'pdfkit';
 import { projectRoot } from '../env.js';
-import { formatDate, formatEuro, lineTotal } from './invoice.js';
+import { daysBetween, formatDate, formatEuro, lineTotal } from '../../shared/calc.js';
 
 const assets = path.join(projectRoot, 'server', 'assets');
 const FONT = fs.readFileSync(path.join(assets, 'NotoSans-Regular.ttf'));
@@ -27,7 +27,6 @@ export const BOTTOM = 765;
 export const LEADING = 13.5;
 
 const quantity = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 3 });
-const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
 const lines = (value) => String(value ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
 
 /** Leeres A4-Dokument mit Schriften, Schreibhilfen, Logo und Fußzeile. done liefert das fertige PDF. */

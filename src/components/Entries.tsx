@@ -2,15 +2,14 @@ import { useMemo, useState } from 'react';
 import { FileDown, FileText, Paperclip, Plus, ScanLine, Search } from 'lucide-react';
 import type { PageProps } from '../App';
 import type { Entry } from '../lib/api';
-import { formatDate, formatEuro } from '../lib/money';
-import { Empty, UploadButton } from './ui';
+import { formatDate, formatEuro, sumOf } from '../lib/money';
+import { Empty, RECEIPT_TYPES, UploadButton } from './ui';
 import ImportForm from './ImportForm';
 import EntryDetail from './EntryDetail';
 import ReportDialog from './ReportDialog';
 import EntryForm, { type EntryDraft } from './EntryForm';
 
 const FILTERS = [['all', 'Alle'], ['in', 'Einnahmen'], ['out', 'Ausgaben']] as const;
-const sum = (list: Entry[], type: 'in' | 'out') => list.reduce((s, e) => (e.type === type ? s + e.amount : s), 0);
 
 export default function Entries(props: PageProps) {
   const { entries, settings } = props.data;
@@ -25,14 +24,14 @@ export default function Entries(props: PageProps) {
   const nextReceipt = () => setReceipts((r) => (r && r.index + 1 < r.files.length ? { files: r.files, index: r.index + 1 } : null));
   const position = receipts && receipts.files.length > 1 ? ` (${receipts.index + 1} von ${receipts.files.length})` : '';
 
-  const balance = settings.opening_balance + sum(entries, 'in') - sum(entries, 'out');
+  const balance = settings.opening_balance + sumOf(entries, 'in') - sumOf(entries, 'out');
   const years = useMemo(() => [...new Set(entries.map((e) => e.date.slice(0, 4)))].sort().reverse(), [entries]);
   const inYear = entries.filter((e) => !year || e.date.startsWith(year));
   const needle = query.trim().toLowerCase();
   const shown = inYear.filter((e) => {
     if (filter !== 'all' && e.type !== filter) return false;
     const haystack = [e.description, e.note, e.invoice_number ?? '', formatEuro(e.amount), ...e.attachments.map((a) => a.name)];
-    return !needle || haystack.join(' ').toLowerCase().includes(needle);
+    return !needle || haystack.join(' ').replace(/\u00a0/g, ' ').toLowerCase().includes(needle);
   });
 
   return (
@@ -44,16 +43,16 @@ export default function Entries(props: PageProps) {
         </div>
         <div>
           <div className="text-sm text-stone-400">Einnahmen{year && ` ${year}`}</div>
-          <div className="mt-1 text-lg tabular-nums text-emerald-400">{formatEuro(sum(inYear, 'in'))}</div>
+          <div className="mt-1 text-lg tabular-nums text-emerald-400">{formatEuro(sumOf(inYear, 'in'))}</div>
         </div>
         <div>
           <div className="text-sm text-stone-400">Ausgaben{year && ` ${year}`}</div>
-          <div className="mt-1 text-lg tabular-nums text-stone-200">{formatEuro(sum(inYear, 'out'))}</div>
+          <div className="mt-1 text-lg tabular-nums text-stone-200">{formatEuro(sumOf(inYear, 'out'))}</div>
         </div>
       </section>
 
       <div className="mb-5 grid grid-cols-2 gap-3 sm:flex">
-        <UploadButton accept="application/pdf,image/jpeg,image/png,image/webp" className="btn-primary col-span-2" onFiles={(files) => setReceipts({ files, index: 0 })}>
+        <UploadButton accept={RECEIPT_TYPES} className="btn-primary col-span-2" onFiles={(files) => setReceipts({ files, index: 0 })}>
           <ScanLine className="h-4 w-4" />Beleg hochladen
         </UploadButton>
         <button className="btn-secondary" onClick={() => setEditing({ type: 'in' })}><Plus className="h-4 w-4" />Einnahme</button>

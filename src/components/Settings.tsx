@@ -2,7 +2,7 @@ import { useState, type FormEvent, type InputHTMLAttributes, type ReactNode } fr
 import { Download } from 'lucide-react';
 import type { PageProps } from '../App';
 import { api, errorText, type Settings as SettingsData } from '../lib/api';
-import { centsToInput, isoToday, numberToInput, parseCents, parseNumber } from '../lib/money';
+import { centsToInput, formatNumber, isoToday, numberToInput, parseCents, parseNumber } from '../lib/money';
 import { ErrorText, Field } from './ui';
 
 const toForm = (s: SettingsData) => ({
@@ -45,9 +45,7 @@ export default function Settings({ data, reload, notify }: PageProps) {
     setBusy(false);
   };
 
-  const example = form.number_format
-    .replaceAll('{JAHR}', isoToday().slice(0, 4))
-    .replace(/\{NR(\d?)\}/g, (_, digits) => form.next_number.padStart(Number(digits) || 0, '0'));
+  const example = formatNumber(form.number_format, form.next_number, isoToday());
 
   return (
     <>

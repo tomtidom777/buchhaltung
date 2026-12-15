@@ -1,4 +1,5 @@
 import express from 'express';
+import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { env, projectRoot } from './env.js';
@@ -14,7 +15,9 @@ import exportRoutes from './routes/export.js';
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', env.trustProxy);
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
+  // Über HTTPS aufgerufen: der Browser soll künftig nie mehr unverschlüsselt verbinden.
+  if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000');
   res.set({
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
@@ -52,6 +55,8 @@ app.get('*', (_req, res) => {
 app.use((err, _req, res, next) => {
   if (res.headersSent) return next(err);
   if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Die Datei ist größer als 25 MB.' });
+  if (err instanceof multer.MulterError) return res.status(400).json({ error: 'Es gehen höchstens 10 Dateien auf einmal.' });
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Ungültige Anfrage.' });
   const status = err.status || 500;
   if (status >= 500) console.error(err);
   res.status(status).json({ error: status >= 500 ? 'Unerwarteter Serverfehler.' : err.message });

@@ -16,6 +16,7 @@
     "test": "node --test test/*.test.*"
   },
   "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "@tesseract.js-data/deu": "^1.0.0",
     "express": "^4.22.3",
     "lucide-react": "^1.92.0",

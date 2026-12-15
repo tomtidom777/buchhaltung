@@ -6,7 +6,7 @@ import path from 'node:path';
 import { db, getSettings, transaction } from '../db.js';
 import { env } from '../env.js';
 import { bad, HttpError, integer, isoDate, text, wrap } from '../lib/http.js';
-import { numberFrom } from '../lib/invoice.js';
+import { numberFrom } from '../../shared/calc.js';
 import { readText } from '../lib/ocr.js';
 import { parseInvoice, suggestEntry } from '../lib/scan.js';
 import { detectType, upload } from '../lib/upload.js';
@@ -35,7 +35,7 @@ router.post('/invoices/import', upload.single('file'), wrap((req, res) => {
   if (!req.file || detectType(req.file.buffer)?.[1] !== 'pdf') throw bad('Bitte die Rechnung als PDF hochladen.');
   let b;
   try {
-    b = JSON.parse(req.body.data);
+    b = JSON.parse(req.body.data) ?? {};
   } catch {
     throw bad('Ungültige Angaben.');
   }

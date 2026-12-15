@@ -6,7 +6,7 @@ import path from 'node:path';
 import { db, getSettings, transaction } from '../db.js';
 import { env } from '../env.js';
 import { bad, HttpError, integer, isoDate, notFound, text, wrap } from '../lib/http.js';
-import { formatDate, formatNumber, totals } from '../lib/invoice.js';
+import { formatDate, formatNumber, totals } from '../../shared/calc.js';
 import { renderInvoice } from '../lib/pdf.js';
 
 const router = Router();

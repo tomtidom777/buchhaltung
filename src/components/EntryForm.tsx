@@ -3,7 +3,10 @@ import { Camera, ExternalLink, Trash2, X } from 'lucide-react';
 import type { PageProps } from '../App';
 import { api, errorText, pdfUrl, scanFile, type Attachment, type Entry, type ScannedEntry } from '../lib/api';
 import { centsToInput, formatDate, formatEuro, isoToday, parseCents } from '../lib/money';
-import { ErrorText, Field, Modal, ScanStatus, scanError, UploadButton, useObjectUrl } from './ui';
+import { ErrorText, Field, Modal, RECEIPT_TYPES, ScanStatus, scanError, UploadButton, useObjectUrl } from './ui';
+
+/** Wie in server/lib/upload.js */
+const MAX_FILES = 10;
 
 export type EntryDraft = Partial<Omit<Entry, 'id'>> & { type: 'in' | 'out' };
 
@@ -68,11 +71,11 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
 
   useEffect(() => {
     if (file) readReceipt(file);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file]);
 
   const addFiles = (picked: File[]) => {
-    setFiles([...files, ...picked].slice(0, 10));
+    if (files.length + picked.length > MAX_FILES) setError(`Es gehen höchstens ${MAX_FILES} Dateien auf einmal. Speichere zuerst und füge den Rest danach hinzu.`);
+    setFiles([...files, ...picked].slice(0, MAX_FILES));
     if (!id && !files.length && (!amount || !description)) readReceipt(picked[0]);
   };
 
@@ -185,7 +188,7 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
             ))}
             {files.map((f, i) => <FileRow key={`${f.name}-${i}`} name={f.name} onRemove={() => setFiles(files.filter((x) => x !== f))} />)}
           </ul>
-          <UploadButton accept="application/pdf,image/jpeg,image/png,image/webp" className="btn-secondary mt-1.5 w-full border-dashed" onFiles={addFiles}>
+          <UploadButton accept={RECEIPT_TYPES} className="btn-secondary mt-1.5 w-full border-dashed" onFiles={addFiles}>
             <Camera className="h-4 w-4" />Foto oder PDF hinzufügen
           </UploadButton>
         </div>

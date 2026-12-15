@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ExternalLink } from 'lucide-react';
 import type { PageProps } from '../App';
 import { api, errorText, scanFile, type ScannedInvoice, type Sender } from '../lib/api';
-import { centsToInput, isoToday, parseCents } from '../lib/money';
+import { centsToInput, daysBetween, isoToday, parseCents } from '../lib/money';
 import { ErrorText, Field, Modal, ScanStatus, scanError, ServiceDateField, useObjectUrl } from './ui';
 
 interface Props extends PageProps { file: File; position: string; fromEntries?: boolean; onClose: () => void; onSaved: () => void }
@@ -42,10 +42,13 @@ export default function ImportForm({ data, reload, notify, file, position, fromE
     return () => {
       active = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file]);
 
   const set = (key: keyof typeof form, value: string) => setForm({ ...form, [key]: value });
+  const changeDate = (date: string) => {
+    const days = form.date && form.due_date ? daysBetween(form.date, form.due_date) : data.settings.payment_days;
+    setForm({ ...form, date, due_date: date ? isoToday(days, date) : form.due_date });
+  };
   const offerSender = sender && !data.settings.company_name;
 
   const submit = async (e: FormEvent) => {
@@ -82,7 +85,7 @@ export default function ImportForm({ data, reload, notify, file, position, fromE
           <div className="grid grid-cols-2 gap-4">
             <Field label="Rechnungsnummer"><input className="input" required maxLength={60} value={form.number} onChange={(e) => set('number', e.target.value)} /></Field>
             <Field label="Betrag in €"><input className="input tabular-nums" inputMode="decimal" required value={form.amount} onChange={(e) => set('amount', e.target.value)} /></Field>
-            <Field label="Rechnungsdatum"><input className="input" type="date" required value={form.date} onChange={(e) => set('date', e.target.value)} /></Field>
+            <Field label="Rechnungsdatum"><input className="input" type="date" required value={form.date} onChange={(e) => changeDate(e.target.value)} /></Field>
             <Field label="Fällig am"><input className="input" type="date" required value={form.due_date} onChange={(e) => set('due_date', e.target.value)} /></Field>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">

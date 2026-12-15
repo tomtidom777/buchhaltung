@@ -115,14 +115,17 @@ const DEFAULT_OWN_NAME = 'krause.productions';
 
 /** Vorschlag für eine Buchung aus einem beliebigen Beleg. */
 export function suggestEntry(passes, settings, invoices) {
-  const all = passes.flat().map((l) => l.text).join('\n');
+  const text = passes.flat().map((l) => l.text).join('\n');
   const ownName = settings.company_name || DEFAULT_OWN_NAME;
   const ownIban = settings.iban.replace(/\s/g, '');
-  const invoice = invoices.find((i) => all.includes(i.number));
   const parsed = parseInvoice(passes);
   // Steht der eigene Name beim Absender, ist es eine eigene Rechnung. Beim Empfänger ist es ein Einkauf.
   const isSender = Boolean(parsed.number) && normalize(parsed.sender?.company_name ?? '') === normalize(ownName);
-  if (invoice || isSender || (ownIban && all.replace(/\s/g, '').includes(ownIban))) {
+  // Kurze Nummern wie „12“ stehen zufällig auf vielen Belegen. Ohne eigenen Absender zählt nur eine lange, vollständige Nummer.
+  const mentioned = invoices.find((i) => i.number.length >= 8 && text.split(/[\s,;()]+/).includes(i.number));
+  const isOwn = isSender || Boolean(ownIban && text.replace(/\s/g, '').includes(ownIban));
+  const invoice = isOwn ? invoices.find((i) => i.number === parsed.number) ?? mentioned : mentioned;
+  if (isOwn || invoice) {
     return {
       type: 'in', date: null, amount: parsed.gross, invoice_id: invoice?.id ?? null, own_invoice: Boolean(parsed.number),
       description: ['Rechnung', [parsed.number, parsed.customer_name].filter(Boolean).join(', ')].filter(Boolean).join(' '),

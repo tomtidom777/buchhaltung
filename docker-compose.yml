@@ -6,6 +6,11 @@ services:
     image: ghcr.io/tomtidom777/buchhaltung:latest
     container_name: krause-buchhaltung
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    # Nur das Recht behalten, in den Datenordner zu schreiben
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]
     ports:
       # Nur für andere Container auf dem Server erreichbar (Docker-Gateway), nicht direkt aus dem Internet.
       # Im Nginx Proxy Manager als Ziel http, 172.17.0.1, Port 3100 eintragen.

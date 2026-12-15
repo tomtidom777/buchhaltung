@@ -8,8 +8,8 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import sharp from 'sharp';
-import { formatNumber, numberFrom, totals } from '../server/lib/invoice.js';
-import { datesIn, findAmount, findDate, findMerchant } from '../server/lib/scan.js';
+import { formatNumber, numberFrom, totals } from '../shared/calc.js';
+import { datesIn, findAmount, findDate, findMerchant, suggestEntry } from '../server/lib/scan.js';
 import { dateToIso, daysBetween, parseCents, parseNumber } from '../src/lib/money.ts';
 
 const PORT = 3199;
@@ -37,7 +37,7 @@ before(async () => {
   ({ renderInvoice } = await import('../server/lib/pdf.js'));
   ({ readText } = await import('../server/lib/ocr.js'));
   server = spawn(process.execPath, ['server/index.js'], {
-    env: { ...process.env, PORT, HOST: '127.0.0.1', DATA_DIR: dataDir, ADMIN_USERNAME: 'test', ADMIN_PASSWORD: password },
+    env: { ...process.env, PORT, HOST: '127.0.0.1', DATA_DIR: dataDir, ADMIN_USERNAME: 'test', ADMIN_PASSWORD: password, TRUST_PROXY: '1' },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise((resolve, reject) => {
@@ -91,6 +91,16 @@ test('Beträge, Daten und Namen aus Belegtext', () => {
   assert.deepEqual(datesIn('am 4. März 2025, 05.06.24 und 31.02.2025'), ['2024-06-05', '2025-03-04']);
   assert.equal(findDate(toLines('Bestelldatum 01.01.2025\nRechnungsdatum 04.01.2025')), '2025-01-04');
   assert.equal(findMerchant(toLines('krause.productions  Nord Technik GmbH\nRechnung'), ['krause.productions']), 'Nord Technik GmbH');
+});
+
+test('Kurze Rechnungsnummer macht aus einem Kassenbon keine Einnahme', () => {
+  const settings = { company_name: 'Mein Studio', address: 'Weg 1', iban: 'DE00 1234' };
+  const known = [{ id: 'kurz', number: '12' }, { id: 'lang', number: 'RE-2026-0005' }];
+  const scan = (text) => suggestEntry([toLines(text)], settings, known);
+  const receipt = scan('Tankstelle Nord\n03.12.2025\nGesamt  12,00');
+  assert.deepEqual([receipt.type, receipt.amount, receipt.invoice_id], ['out', 1200, null]);
+  assert.equal(scan('Zahlungseingang RE-2026-0005, danke').invoice_id, 'lang');
+  assert.equal(scan('Beleg RE-2026-00051').invoice_id, null);
 });
 
 test('Datumshelfer', () => {
@@ -150,6 +160,10 @@ test('Buchungen: anlegen, anhängen, löschen, wiederherstellen', async () => {
   const file = await call('GET', `/attachments/${saved.attachments[0].id}`);
   assert.equal(file.headers.get('content-type'), 'application/pdf');
   assert.equal(file.body.toString(), content);
+
+  const many = new FormData();
+  for (let i = 0; i < 11; i++) many.append('files', new Blob([content]), `${i}.pdf`);
+  assert.equal((await call('POST', `/entries/${id}/attachments`, many)).status, 400, 'zu viele Dateien');
 
   await call('DELETE', `/entries/${id}`);
   assert.equal((await call('GET', '/entries')).body.length, 0);
@@ -244,6 +258,7 @@ test('Eigene Rechnung hochladen, auslesen und übernehmen', async () => {
 
   const data = { ...scan, due_date: '2026-12-29', paid_date: '2026-12-20' };
   assert.equal((await call('POST', '/invoices/import', upload(data))).status, 409, 'Nummer doppelt');
+  assert.equal((await call('POST', '/invoices/import', upload(null))).status, 400, 'ohne Angaben');
   const { body: created } = await call('POST', '/invoices/import', upload({ ...data, number: 'RE-2026-0040' }));
   const saved = (await call('GET', '/invoices')).body.find((i) => i.id === created.id);
   assert.deepEqual([saved.imported, saved.gross, saved.paid, saved.status], [1, 41100, 41100, 'final']);
@@ -302,7 +317,23 @@ test('Backups sind vollständig und lesbar', async () => {
   db.close();
 });
 
-test('Login wird nach zu vielen Fehlversuchen gesperrt', async () => {
-  for (let i = 0; i < 10; i++) await call('POST', '/login', { username: 'test', password: 'falsch' });
-  assert.equal((await call('POST', '/login', { username: 'test', password })).status, 429);
+test('Login im offenen Netz: Sperre, gefälschte Absender, Cookies', async () => {
+  const login = (pass, headers) => fetch(`http://127.0.0.1:${PORT}/api/login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ username: 'test', password: pass }),
+  });
+  // Der Angreifer erfindet jedes Mal eine neue Adresse. Der Proxy hängt die echte hinten an, nur die zählt.
+  for (let i = 0; i < 10; i++) assert.equal((await login('falsch', { 'X-Forwarded-For': `1.2.3.${i}, 203.0.113.7` })).status, 401);
+  assert.equal((await login(password, { 'X-Forwarded-For': '9.9.9.9, 203.0.113.7' })).status, 429);
+  // Wechselnde IPv6-Adressen desselben Anschlusses
+  for (let i = 1; i <= 10; i++) await login('falsch', { 'X-Forwarded-For': `2001:db8:1:2::${i}` });
+  assert.equal((await login(password, { 'X-Forwarded-For': '2001:db8:1:2:aaaa::1' })).status, 429);
+  // Andere Anschlüsse bleiben frei, und über HTTPS ist das Cookie nur für HTTPS gültig
+  const ok = await login(password, { 'X-Forwarded-For': '198.51.100.1', 'X-Forwarded-Proto': 'https' });
+  assert.equal(ok.status, 200);
+  assert.match(ok.headers.get('set-cookie'), /HttpOnly; Secure; SameSite=Strict/);
+  assert.ok(ok.headers.get('strict-transport-security'));
+  // Verlängertes Ablaufdatum macht die Signatur ungültig
+  const [, value] = ok.headers.get('set-cookie').match(/=(.*?);/);
+  const forged = `krause_buchhaltung=9${value}`;
+  assert.equal((await fetch(`http://127.0.0.1:${PORT}/api/entries`, { headers: { cookie: forged } })).status, 401);
 });

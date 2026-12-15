@@ -2,15 +2,14 @@ import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { PageProps } from '../App';
 import { api, errorText, pdfUrl, type Invoice } from '../lib/api';
-import { centsToInput, daysBetween, formatDate, formatEuro, isoToday, numberToInput, parseCents, parseNumber } from '../lib/money';
+import { centsToInput, daysBetween, formatDate, formatEuro, isoToday, lineTotal, numberToInput, parseCents, parseNumber, totals } from '../lib/money';
 import { ErrorText, Field, Modal, ServiceDateField } from './ui';
 
 interface Row { key: number; description: string; quantity: string; unit: string; price: string }
 
 let nextKey = 0;
 const emptyRow = (): Row => ({ key: nextKey++, description: '', quantity: '1', unit: '', price: '' });
-const round = (n: number) => Math.sign(n) * Math.round(Math.abs(n) + 1e-7) || 0;
-const rowTotal = (r: Row) => round((parseNumber(r.quantity, 3) ?? 0) * (parseCents(r.price) ?? 0));
+const toLine = (r: Row) => ({ quantity: parseNumber(r.quantity, 3) ?? 0, unit_price: parseCents(r.price) ?? 0 });
 
 interface Props extends PageProps { initial: Invoice | null; onClose: () => void; onFinalized: (id: string) => void }
 
@@ -36,8 +35,7 @@ export default function InvoiceForm({ data, reload, notify, initial, onClose, on
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const net = rows.reduce((s, r) => s + rowTotal(r), 0);
-  const vat = settings.vat_mode === 'vat' ? round((net * settings.vat_rate) / 100) : 0;
+  const { net, vat, gross } = totals(rows.map(toLine), settings.vat_mode, settings.vat_rate);
   const update = (key: number, patch: Partial<Row>) => setRows(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
 
   const pickCustomer = (value: string) => {
@@ -187,7 +185,7 @@ export default function InvoiceForm({ data, reload, notify, initial, onClose, on
                 <Field label={settings.vat_mode === 'vat' ? 'Preis netto' : 'Preis in €'}>
                   <input className="input tabular-nums" placeholder="0,00" required value={r.price} onChange={(e) => update(r.key, { price: e.target.value })} />
                 </Field>
-                <div className="col-span-2 self-center text-sm tabular-nums text-stone-300 sm:col-span-1 sm:self-auto sm:pb-2.5 sm:text-right">{formatEuro(rowTotal(r))}</div>
+                <div className="col-span-2 self-center text-sm tabular-nums text-stone-300 sm:col-span-1 sm:self-auto sm:pb-2.5 sm:text-right">{formatEuro(lineTotal(toLine(r)))}</div>
                 <button
                   type="button"
                   disabled={rows.length === 1}
@@ -205,7 +203,7 @@ export default function InvoiceForm({ data, reload, notify, initial, onClose, on
             {settings.vat_mode === 'vat' && (
               <p className="text-stone-400">Netto {formatEuro(net)}, Umsatzsteuer {numberToInput(settings.vat_rate)} % {formatEuro(vat)}</p>
             )}
-            <p className="text-xl font-light">{formatEuro(net + vat)}</p>
+            <p className="text-xl font-light">{formatEuro(gross)}</p>
           </div>
         </section>
 
@@ -221,7 +219,7 @@ export default function InvoiceForm({ data, reload, notify, initial, onClose, on
         {confirming ? (
           <div className="rounded-xl border border-white/15 p-4 text-sm">
             <p className="text-stone-200">Die Rechnung bekommt ihre Nummer und lässt sich danach nicht mehr ändern, nur noch stornieren.</p>
-            {!settings.tax_number && net + vat > 25000 && (
+            {!settings.tax_number && gross > 25000 && (
               <p className="mt-2 text-amber-300">In den Einstellungen fehlt deine Steuernummer. Über 250 € gehört sie normalerweise auf die Rechnung.</p>
             )}
             <div className="mt-4 flex gap-3">

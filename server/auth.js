@@ -26,20 +26,32 @@ const cookieOptions = (req) => ({ httpOnly: true, sameSite: 'strict', secure: re
 
 const failures = new Map();
 
+/** Ein IPv6-Anschluss hat Milliarden Adressen, deshalb zählt dort das ganze Netz (/64) als ein Absender. */
+export function clientKey(ip = '') {
+  if (!ip.includes(':') || ip.includes('.')) return ip.replace(/^::ffff:/i, '');
+  const [head, tail = ''] = ip.split('::');
+  const start = head.split(':').filter(Boolean);
+  const end = tail.split(':').filter(Boolean);
+  const groups = ip.includes('::') ? [...start, ...Array(Math.max(0, 8 - start.length - end.length)).fill('0'), ...end] : start;
+  return groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':');
+}
+
 export function login(req, res) {
   const now = Date.now();
-  for (const [ip, f] of failures) if (f.until < now) failures.delete(ip);
-  const record = failures.get(req.ip) || { count: 0, until: 0 };
+  for (const [key, f] of failures) if (f.until < now) failures.delete(key);
+  const key = clientKey(req.ip);
+  const record = failures.get(key) || { count: 0, until: 0 };
   if (record.count >= MAX_FAILURES) {
     return res.status(429).json({ error: 'Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.' });
   }
   const userOk = same(req.body?.username, env.adminUsername);
   const passwordOk = same(req.body?.password, env.adminPassword);
   if (!userOk || !passwordOk) {
-    failures.set(req.ip, { count: record.count + 1, until: now + WINDOW });
+    failures.set(key, { count: record.count + 1, until: now + WINDOW });
+    console.warn(`[buchhaltung] Fehlgeschlagener Login von ${req.ip}`);
     return res.status(401).json({ error: 'Benutzername oder Passwort ist falsch.' });
   }
-  failures.delete(req.ip);
+  failures.delete(key);
   const exp = now + MAX_AGE;
   res.cookie(COOKIE, `${exp}.${sign(exp)}`, { ...cookieOptions(req), maxAge: MAX_AGE });
   res.json({ ok: true });

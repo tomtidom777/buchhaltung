@@ -7,7 +7,7 @@ import { db, getSettings } from '../db.js';
 import { env } from '../env.js';
 import { snapshot } from '../lib/backup.js';
 import { bad, isoDate, wrap } from '../lib/http.js';
-import { formatDate } from '../lib/invoice.js';
+import { formatDate } from '../../shared/calc.js';
 import { renderReport } from '../lib/report.js';
 
 const router = Router();

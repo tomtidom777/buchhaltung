@@ -82,6 +82,8 @@ export function Modal({ title, wide, unsaved = false, neverDirty = false, onClos
   );
 }
 
+export const RECEIPT_TYPES = 'application/pdf,image/jpeg,image/png,image/webp';
+
 /** Dateiauswahl als Knopf. Auf dem Handy bietet der Browser dabei auch die Kamera an. */
 export function UploadButton({ accept, className, onFiles, children }: { accept: string; className: string; onFiles: (files: File[]) => void; children: ReactNode }) {
   return (

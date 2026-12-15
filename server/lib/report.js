@@ -1,18 +1,15 @@
 // Übersicht der Buchungen eines Zeitraums als PDF.
-import { formatDate, formatEuro } from './invoice.js';
+import { formatDate, formatEuro, sumOf } from '../../shared/calc.js';
 import { BOTTOM, INK, LEADING, LEFT, MUTED, NAVY, openDocument, RIGHT, SOFT, WIDTH } from './pdf.js';
 
 const TEXT_LEFT = 122;
 const TEXT_WIDTH = 320;
-const sum = (list) => list.reduce((s, e) => s + e.amount, 0);
 
 /** type: 'all', 'in' oder 'out'. entries sind nach Datum sortiert. */
 export function renderReport({ from, to, type, entries }, settings) {
   const title = { all: 'Übersicht', in: 'Einnahmen', out: 'Ausgaben' }[type];
   const period = `${formatDate(from)} bis ${formatDate(to)}`;
   const { doc, done, write, right, rule, logo, footer } = openDocument(`${title} ${period}`, settings);
-  const income = entries.filter((e) => e.type === 'in');
-  const costs = entries.filter((e) => e.type === 'out');
 
   logo();
   write(title, LEFT, 165, { size: 30, bold: true, color: NAVY });
@@ -21,8 +18,8 @@ export function renderReport({ from, to, type, entries }, settings) {
 
   // Summen auf einen Blick
   const boxes = type === 'all'
-    ? [['Einnahmen', sum(income)], ['Ausgaben', sum(costs)], ['Ergebnis', sum(income) - sum(costs)]]
-    : [[title, sum(entries)]];
+    ? [['Einnahmen', sumOf(entries, 'in')], ['Ausgaben', sumOf(entries, 'out')], ['Ergebnis', sumOf(entries, 'in') - sumOf(entries, 'out')]]
+    : [[title, sumOf(entries, type)]];
   const gap = 12;
   const boxWidth = (WIDTH - 2 * gap) / 3;
   boxes.forEach(([label, value], i) => {
@@ -37,7 +34,8 @@ export function renderReport({ from, to, type, entries }, settings) {
     doc.addPage();
     y = 48;
   };
-  const section = (name, list, totalLabel) => {
+  const section = (name, kind) => {
+    const list = entries.filter((e) => e.type === kind);
     const head = () => {
       doc.rect(LEFT, y, WIDTH, 24).fill('#f5f8fc');
       rule(y);
@@ -71,12 +69,12 @@ export function renderReport({ from, to, type, entries }, settings) {
       y += 25;
     }
     if (y + 26 > BOTTOM) newPage();
-    write(totalLabel, 48, y + 19, { size: 11, bold: true });
-    right(formatEuro(sum(list)), RIGHT - 6, y + 19, { size: 11, bold: true });
+    write(`${name} gesamt`, 48, y + 19, { size: 11, bold: true });
+    right(formatEuro(sumOf(list, kind)), RIGHT - 6, y + 19, { size: 11, bold: true });
     y += 26;
   };
-  if (type !== 'in') section('Ausgaben', costs, 'Ausgaben gesamt');
-  if (type !== 'out') section('Einnahmen', income, 'Einnahmen gesamt');
+  if (type !== 'in') section('Ausgaben', 'out');
+  if (type !== 'out') section('Einnahmen', 'in');
 
   footer();
   doc.end();

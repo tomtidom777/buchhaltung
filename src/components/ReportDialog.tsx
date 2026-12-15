@@ -1,13 +1,10 @@
 import { useState } from 'react';
 import { Download } from 'lucide-react';
 import type { Entry } from '../lib/api';
-import { formatEuro, isoToday } from '../lib/money';
+import { formatEuro, isoToday, sumOf, toIso } from '../lib/money';
 import { Field, Modal } from './ui';
 
-const iso = (year: number, month: number, day: number) => {
-  const d = new Date(year, month, day, 12);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+const iso = (year: number, month: number, day: number) => toIso(new Date(year, month, day, 12));
 
 /** Schnellauswahl. Tag 0 ist der letzte Tag des Vormonats. */
 function presets(): [string, string, string][] {
@@ -23,7 +20,6 @@ function presets(): [string, string, string][] {
 }
 
 const TYPES = [['all', 'Alles'], ['out', 'Ausgaben'], ['in', 'Einnahmen']] as const;
-const sum = (list: Entry[], type: 'in' | 'out') => list.reduce((s, e) => (e.type === type ? s + e.amount : s), 0);
 
 export default function ReportDialog({ entries, onClose }: { entries: Entry[]; onClose: () => void }) {
   const [from, setFrom] = useState(`${isoToday().slice(0, 4)}-01-01`);
@@ -52,8 +48,8 @@ export default function ReportDialog({ entries, onClose }: { entries: Entry[]; o
         {valid ? (
           <dl className="space-y-2 text-sm">
             <div className="flex justify-between"><dt className="text-stone-400">Buchungen</dt><dd className="tabular-nums">{selected.length}</dd></div>
-            {type !== 'in' && <div className="flex justify-between"><dt className="text-stone-400">Ausgaben</dt><dd className="tabular-nums">{formatEuro(sum(selected, 'out'))}</dd></div>}
-            {type !== 'out' && <div className="flex justify-between"><dt className="text-stone-400">Einnahmen</dt><dd className="tabular-nums text-emerald-400">{formatEuro(sum(selected, 'in'))}</dd></div>}
+            {type !== 'in' && <div className="flex justify-between"><dt className="text-stone-400">Ausgaben</dt><dd className="tabular-nums">{formatEuro(sumOf(selected, 'out'))}</dd></div>}
+            {type !== 'out' && <div className="flex justify-between"><dt className="text-stone-400">Einnahmen</dt><dd className="tabular-nums text-emerald-400">{formatEuro(sumOf(selected, 'in'))}</dd></div>}
           </dl>
         ) : <p className="text-sm text-amber-300">Das Datum bei „Von“ muss vor dem Datum bei „Bis“ liegen.</p>}
         {valid ? (
