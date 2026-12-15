@@ -105,7 +105,7 @@ export function UploadButton({ accept, className, onFiles, children }: { accept:
 /** Fehlt der Endpunkt, ist die Oberfläche neuer als der laufende Server. */
 export const scanError = (err: unknown) =>
   err instanceof ApiError && err.status === 404
-    ? 'Es läuft noch eine ältere Version der App. Bitte alle schwarzen Fenster „Buchhaltung“ schließen und start.bat neu starten.'
+    ? 'Es läuft noch eine ältere Version der App. Bitte start.bat noch einmal starten.'
     : `${errorText(err)} Bitte trag die Angaben selbst ein.`;
 
 export function ScanStatus({ status, message }: { status: 'reading' | 'done' | 'failed'; message?: string }) {

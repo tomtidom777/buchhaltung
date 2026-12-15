@@ -4,6 +4,7 @@ Einnahmen, Ausgaben und Rechnungen für krause.productions. Ein Benutzer, nutzba
 
 ## Auf dem PC starten
 `start.bat` doppelklicken, dann http://localhost:3100 öffnen. Benutzername und Passwort stehen in `.env`.
+Die App läuft danach ohne Fenster im Hintergrund, bis der PC ausgeht. `start.bat` erneut starten bedeutet Neustart, `stop.bat` beendet sie. Meldungen stehen in `data/app.log`.
 
 ## Aufbau
 - `server/`: Node.js und Express, SQLite über das eingebaute `node:sqlite`
