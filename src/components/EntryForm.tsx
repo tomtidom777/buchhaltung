@@ -286,7 +286,7 @@ function InvoicePicker({ invoices, onPick, onClose }: { invoices: Invoice[]; onP
             <li key={i.id}>
               <button type="button" onClick={() => onPick(i.id)} className="flex w-full items-center justify-between gap-4 py-3 text-left text-sm hover:bg-white/[0.03]">
                 <span className="min-w-0"><span className="block truncate">{i.customer_name}</span><span className="text-xs tabular-nums text-stone-400">{i.number} · {formatDate(i.date)}</span></span>
-                <span className="shrink-0 text-right tabular-nums">{formatEuro(i.gross)}{i.paid >= i.gross && <span className="block text-xs text-emerald-400">Bezahlt</span>}</span>
+                <span className="shrink-0 text-right tabular-nums">{formatEuro(i.gross)}{i.paid >= i.gross ? <span className="block text-xs text-emerald-400">Bezahlt</span> : i.paid > 0 && <span className="block text-xs text-amber-300">Noch {formatEuro(i.gross - i.paid)} offen</span>}</span>
               </button>
             </li>
           ))}

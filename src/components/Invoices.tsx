@@ -12,8 +12,8 @@ export function statusOf(i: Invoice): [string, string] {
   if (i.kind === 'storno') return ['Storno', 'text-stone-400'];
   if (i.status === 'cancelled') return ['Storniert', 'text-stone-400'];
   if (i.paid >= i.gross) return ['Bezahlt', 'text-emerald-400'];
-  if (i.due_date < isoToday()) return ['Überfällig', 'text-red-400'];
-  return [i.paid > 0 ? 'Teilweise bezahlt' : 'Offen', 'text-amber-300'];
+  if (i.due_date < isoToday()) return [i.paid > 0 ? `Überfällig, noch ${formatEuro(i.gross - i.paid)} offen` : 'Überfällig', 'text-red-400'];
+  return [i.paid > 0 ? `Noch ${formatEuro(i.gross - i.paid)} offen` : 'Offen', 'text-amber-300'];
 }
 
 const isCancelled = (i: Invoice) => i.kind === 'storno' || i.status === 'cancelled';
