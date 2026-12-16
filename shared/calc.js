@@ -20,12 +20,12 @@ export const sumOf = (entries, type) => entries.reduce((sum, e) => (e.type === t
 
 /**
  * Offenes Guthaben in Cent: Vorauszahlungen minus Abzüge. Ohne Kunde die Summe aller Kunden.
- * @param {{ amount: number, credit_customer_id: string | null }[]} entries
+ * @param {{ credit_amount: number | null, credit_customer_id: string | null }[]} entries
  * @param {{ amount: number, customer_id: string }[]} uses
  * @param {string} [customerId]
  */
 export const creditBalance = (entries, uses, customerId) =>
-  entries.reduce((sum, e) => (e.credit_customer_id && (!customerId || e.credit_customer_id === customerId) ? sum + e.amount : sum), 0)
+  entries.reduce((sum, e) => (e.credit_customer_id && (!customerId || e.credit_customer_id === customerId) ? sum + (e.credit_amount ?? 0) : sum), 0)
   - uses.reduce((sum, u) => (!customerId || u.customer_id === customerId ? sum + u.amount : sum), 0);
 
 /**

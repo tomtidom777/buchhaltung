@@ -73,6 +73,13 @@ if (version < 5) {
     db.exec('PRAGMA user_version = 5');
   });
 }
+if (version < 6) {
+  const columns = db.prepare('PRAGMA table_info(entries)').all().map((c) => c.name);
+  if (!columns.includes('credit_amount')) db.exec('ALTER TABLE entries ADD COLUMN credit_amount INTEGER');
+  // Bisher war immer die ganze Einnahme Guthaben.
+  db.exec('UPDATE entries SET credit_amount = amount WHERE credit_customer_id IS NOT NULL AND credit_amount IS NULL');
+  db.exec('PRAGMA user_version = 6');
+}
 
 export function transaction(fn) {
   db.exec('BEGIN IMMEDIATE');

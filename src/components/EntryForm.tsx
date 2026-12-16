@@ -35,6 +35,8 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
   const [invoiceId, setInvoiceId] = useState(initial.invoice_id ?? '');
   const [isCredit, setIsCredit] = useState(Boolean(initial.credit_customer_id));
   const [creditCustomer, setCreditCustomer] = useState(initial.credit_customer_id ?? (data.customers.length ? '' : NEW_CUSTOMER));
+  // null: der ganze Betrag ist Guthaben
+  const [creditPart, setCreditPart] = useState(initial.credit_amount && initial.credit_amount !== initial.amount ? centsToInput(initial.credit_amount) : null);
   const [newCustomer, setNewCustomer] = useState('');
   const [existing, setExisting] = useState<Attachment[]>(initial.attachments ?? []);
   const [removed, setRemoved] = useState<string[]>([]);
@@ -103,6 +105,7 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
   };
 
   const cents = parseCents(amount);
+  const creditCents = creditPart === null ? cents : parseCents(creditPart);
   const duplicate = !id && data.entries.find((e) => e.type === type && e.date === date && e.amount === cents);
 
   const chosen = type === 'in' ? data.invoices.find((i) => i.id === invoiceId) : undefined;
@@ -111,6 +114,10 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!cents || cents <= 0) return setError('Bitte einen Betrag eingeben, zum Beispiel 49,90.');
+    if (type === 'in' && isCredit) {
+      if (!creditCents || creditCents <= 0) return setError('Bitte eintragen, wie viel davon Guthaben ist.');
+      if (creditCents > cents) return setError('Das Guthaben kann nicht größer sein als der Betrag.');
+    }
     setBusy(true);
     setError('');
     try {
@@ -120,7 +127,7 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
         setCreditCustomer(creditId);
         await reload();
       }
-      const body = { type, date, amount: cents, description, note, invoice_id: type === 'in' ? invoiceId || null : null, credit_customer_id: creditId };
+      const body = { type, date, amount: cents, description, note, invoice_id: type === 'in' ? invoiceId || null : null, credit_customer_id: creditId, credit_amount: creditId ? creditCents : null };
       let entryId = id;
       if (entryId) await api('PUT', `/entries/${entryId}`, body);
       else {
@@ -191,8 +198,20 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
             <div className="space-y-3 rounded-lg border border-white/10 p-3.5">
               <label className="flex items-start gap-2.5 text-sm">
                 <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-stone-200" checked={isCredit} onChange={(e) => toggleCredit(e.target.checked)} />
-                <span>Als Guthaben<span className="mt-0.5 block text-xs text-stone-400">Im Voraus bezahlt, die Arbeit kommt noch.</span></span>
+                <span>Als Guthaben<span className="mt-0.5 block text-xs text-stone-400">Ganz oder teilweise im Voraus bezahlt, die Arbeit kommt noch.</span></span>
               </label>
+              {isCredit && (
+                <div>
+                  <Field label="Davon Guthaben in €">
+                    <input className="input tabular-nums" inputMode="decimal" placeholder="0,00" required value={creditPart ?? amount} onChange={(e) => setCreditPart(e.target.value)} />
+                  </Field>
+                  {cents !== null && cents > 0 && creditCents !== null && creditCents > 0 && (
+                    <p className={`mt-1.5 text-xs tabular-nums ${creditCents > cents ? 'text-amber-300' : 'text-stone-400'}`}>
+                      {creditCents > cents ? 'Das ist mehr als der ganze Betrag.' : creditCents === cents ? 'Der ganze Betrag ist Guthaben.' : `Schon geleistet: ${formatEuro(cents - creditCents)}`}
+                    </p>
+                  )}
+                </div>
+              )}
               {isCredit && (
                 <Field label="Guthaben von">
                   <select className="input" required value={creditCustomer} onChange={(e) => setCreditCustomer(e.target.value)}>

@@ -3,7 +3,9 @@ export interface Entry {
   id: string; type: 'in' | 'out'; date: string; amount: number; description: string; note: string;
   invoice_id: string | null; invoice_number: string | null;
   /** Gesetzt, wenn die Einnahme zum Guthaben dieses Kunden zählt */
-  credit_customer_id: string | null; credit_customer_name: string | null; attachments: Attachment[];
+  credit_customer_id: string | null; credit_customer_name: string | null;
+  /** Welcher Teil des Betrags Guthaben ist */
+  credit_amount: number | null; attachments: Attachment[];
 }
 /** Erledigte Arbeit, vom Guthaben abgezogen */
 export interface CreditUse { id: string; customer_id: string; date: string; amount: number; description: string }

@@ -111,7 +111,7 @@ export default function Entries(props: PageProps) {
                   <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-400">
                     <span className="tabular-nums">{formatDate(e.date)}</span>
                     {e.invoice_number && <span className="inline-flex items-center gap-1"><FileText className="h-3 w-3" />{e.invoice_number}</span>}
-                    {e.credit_customer_name && <span className="inline-flex items-center gap-1"><Hourglass className="h-3 w-3" />Guthaben {e.credit_customer_name}</span>}
+                    {e.credit_customer_name && <span className="inline-flex items-center gap-1"><Hourglass className="h-3 w-3" />{e.credit_amount !== e.amount && `${formatEuro(e.credit_amount ?? 0)} `}Guthaben {e.credit_customer_name}</span>}
                     {e.attachments.length > 0 && (
                       <span className="inline-flex items-center gap-1"><Paperclip className="h-3 w-3" />{e.attachments.length} {e.attachments.length === 1 ? 'Anhang' : 'Anhänge'}</span>
                     )}

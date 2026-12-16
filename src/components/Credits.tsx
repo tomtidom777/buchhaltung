@@ -53,7 +53,7 @@ function Account({ data, customer, onForm, onClose }: PageProps & { customer: Cu
   const history = [
     // Buchungen kommen neueste zuerst, der Verlauf läuft von oben nach unten.
     ...data.entries.filter((e) => e.credit_customer_id === customer.id).reverse()
-      .map((e) => ({ id: e.id, date: e.date, description: e.description, amount: e.amount, open: () => onForm({ payment: e }) })),
+      .map((e) => ({ id: e.id, date: e.date, description: e.description, amount: e.credit_amount ?? 0, open: () => onForm({ payment: e }) })),
     ...data.creditUses.filter((u) => u.customer_id === customer.id)
       .map((u) => ({ id: u.id, date: u.date, description: u.description, amount: -u.amount, open: () => onForm({ use: u }) })),
   ].sort((a, b) => a.date.localeCompare(b.date));

@@ -77,6 +77,8 @@ CREATE TABLE IF NOT EXISTS entries (
   invoice_id TEXT REFERENCES invoices(id),
   -- Vorauszahlung: zählt zum Guthaben dieses Kunden
   credit_customer_id TEXT REFERENCES customers(id),
+  -- Welcher Teil von amount Guthaben ist, der Rest ist schon geleistet
+  credit_amount INTEGER,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   deleted_at TEXT

@@ -12,7 +12,7 @@ export default function EntryDetail({ entry: e, onClose, onEdit }: { entry: Entr
           <div className={`text-3xl font-light tabular-nums ${e.type === 'in' ? 'text-emerald-400' : ''}`}>{e.type === 'in' ? '+' : '−'}{formatEuro(e.amount)}</div>
           <p className="mt-1 break-words text-stone-300">{e.description}</p>
         </div>
-        <Facts rows={[['Datum', formatDate(e.date)], ['Rechnung', e.invoice_number], ['Guthaben von', e.credit_customer_name], ['Notiz', e.note]]} />
+        <Facts rows={[['Datum', formatDate(e.date)], ['Rechnung', e.invoice_number], ['Guthaben von', e.credit_customer_name], ['Davon Guthaben', e.credit_amount !== null && e.credit_amount !== e.amount && formatEuro(e.credit_amount)], ['Notiz', e.note]]} />
         {e.invoice_id && <InvoicePreview id={e.invoice_id} title={`Rechnung ${e.invoice_number}`} />}
         {e.attachments.length > 0 && (
           <div className="space-y-2">

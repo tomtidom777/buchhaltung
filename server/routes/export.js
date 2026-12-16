@@ -28,8 +28,9 @@ function entriesCsv() {
     e.type === 'in' ? 'Einnahme' : 'Ausgabe',
     `${e.type === 'out' ? '-' : ''}${(e.amount / 100).toFixed(2).replace('.', ',')}`,
     cell(e.description), cell(e.number), cell(e.note), cell(e.files), cell(e.credit),
+    e.credit_amount ? (e.credit_amount / 100).toFixed(2).replace('.', ',') : '',
   ].join(';'));
-  return `﻿${['Datum;Art;Betrag;Beschreibung;Rechnung;Notiz;Anhänge;Guthaben von', ...lines].join('\r\n')}\r\n`;
+  return `﻿${['Datum;Art;Betrag;Beschreibung;Rechnung;Notiz;Anhänge;Guthaben von;Davon Guthaben', ...lines].join('\r\n')}\r\n`;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);

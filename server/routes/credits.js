@@ -1,4 +1,4 @@
-// Guthaben: Kunden zahlen im Voraus (Einnahme mit credit_customer_id), erledigte Arbeit wird in Teilen abgezogen.
+// Guthaben: Kunden zahlen im Voraus (Einnahme mit credit_customer_id, davon credit_amount), erledigte Arbeit wird in Teilen abgezogen.
 // Ein Abzug bewegt kein Geld. Er ändert weder Kontostand noch Einnahmen.
 import { Router } from 'express';
 import crypto from 'node:crypto';
@@ -13,7 +13,7 @@ export function checkCredit(customerId) {
   if (!customerId) return;
   const { deleted_at, paid, used } = db.prepare(`
     SELECT deleted_at,
-      (SELECT COALESCE(SUM(amount), 0) FROM entries WHERE credit_customer_id = c.id AND type = 'in' AND deleted_at IS NULL) AS paid,
+      (SELECT COALESCE(SUM(credit_amount), 0) FROM entries WHERE credit_customer_id = c.id AND type = 'in' AND deleted_at IS NULL) AS paid,
       (SELECT COALESCE(SUM(amount), 0) FROM credit_uses WHERE customer_id = c.id AND deleted_at IS NULL) AS used
     FROM customers c WHERE id = ?`).get(customerId);
   if (deleted_at) throw new HttpError(409, 'Der Kunde zu diesem Guthaben wurde gelöscht.');

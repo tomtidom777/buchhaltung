@@ -151,12 +151,14 @@ test('Umstellung nimmt nur automatisch gebuchte Rechnungen aus den Buchungen', a
   entry('geaendert', 'Rechnung RE-2, Firma', null, 't2', 't4'); file('geaendert');
   entry('ohne-pdf', 'Rechnung RE-3, Firma', null, 't2');
   entry('ausgabe', 'Rechnung RE-4, Firma', null, 't2', 't2', '', 'out'); file('ausgabe');
+  db.exec("INSERT INTO customers (id, name, created_at) VALUES ('k', 'Firma', ''); INSERT INTO entries (id, type, date, amount, description, credit_customer_id, created_at, updated_at) VALUES ('guthaben', 'in', '2026-01-01', 500, 'Paket', 'k', 't5', 't5')");
   db.exec('PRAGMA user_version = 4');
   db.close();
   await start();
   const after = new DatabaseSync(path.join(dir, 'buchhaltung.db'));
   assert.deepEqual(after.prepare('SELECT id FROM entries WHERE deleted_at IS NOT NULL ORDER BY id').all().map((e) => e.id), ['auto-import', 'auto-pdf']);
   assert.deepEqual(after.prepare('SELECT id FROM invoices WHERE paid_at IS NOT NULL').all().map((i) => i.id), ['import'], 'bleibt als bezahlt erkennbar');
+  assert.equal(after.prepare("SELECT credit_amount FROM entries WHERE id = 'guthaben'").get().credit_amount, 500, 'bisheriges Guthaben bleibt in voller Höhe');
   after.close();
 });
 
@@ -413,6 +415,26 @@ test('Guthaben: einzahlen, in Teilen abziehen, nie unter null', async () => {
   // Ein Abzug bewegt kein Geld: nur die zwei Einzahlungen stehen in den Buchungen.
   const entries = (await call('GET', '/entries')).body.filter((e) => e.date.startsWith('2023'));
   assert.deepEqual([entries.length, sumOf(entries, 'in'), entries[0].credit_customer_name], [2, 150000, 'Guthaben A']);
+});
+
+test('Einnahme lässt sich in Leistung und Guthaben aufteilen', async () => {
+  const { body: { id: customer } } = await call('POST', '/customers', { name: 'Teil und Teil' });
+  const pay = { type: 'in', date: '2022-05-01', amount: 100000, description: 'Rechnung', credit_customer_id: customer, credit_amount: 40000 };
+  assert.equal((await call('POST', '/entries', { ...pay, credit_amount: 100001 })).status, 400, 'mehr Guthaben als Geld');
+  assert.equal((await call('POST', '/entries', { ...pay, credit_amount: 0 })).status, 400);
+  const { body: { id } } = await call('POST', '/entries', pay);
+  const entry = async () => (await call('GET', '/entries')).body.find((e) => e.id === id);
+  const balance = async () => creditBalance((await call('GET', '/entries')).body, (await call('GET', '/credit-uses')).body, customer);
+  assert.deepEqual([(await entry()).amount, (await entry()).credit_amount, await balance()], [100000, 40000, 40000]);
+
+  const use = (amount) => call('POST', '/credit-uses', { customer_id: customer, date: '2022-05-02', amount, description: 'Shooting' });
+  assert.equal((await use(40001)).status, 409, 'nur der Guthabenteil zählt');
+  assert.equal((await use(30000)).status, 201);
+  assert.equal((await call('PUT', `/entries/${id}`, { ...pay, credit_amount: 29999 })).status, 409, 'nicht unter das schon Abgezogene');
+  assert.equal(await balance(), 10000);
+  assert.equal((await call('PUT', `/entries/${id}`, { ...pay, credit_amount: undefined })).status, 200);
+  assert.equal(await balance(), 70000, 'ohne Angabe ist alles Guthaben');
+  assert.match((await call('GET', '/export/buchungen.csv')).body.toString(), /Teil und Teil";1000,00/);
 });
 
 test('Übersicht als PDF enthält genau den Zeitraum', async () => {

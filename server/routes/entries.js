@@ -21,14 +21,19 @@ function parseEntry(b = {}) {
     invoiceId = String(invoiceId);
   }
   if (b.credit_customer_id && b.type !== 'in') throw bad('Guthaben entsteht nur durch Einnahmen.');
+  const amount = integer(b.amount, 'Betrag', 1, 1e11);
+  const creditId = b.credit_customer_id ? creditCustomer(b.credit_customer_id) : null;
+  const creditAmount = creditId ? integer(b.credit_amount ?? amount, 'Guthaben', 1, 1e11) : null;
+  if (creditAmount > amount) throw bad('Das Guthaben kann nicht größer sein als der Betrag.');
   return [
     b.type,
     isoDate(b.date, 'Datum'),
-    integer(b.amount, 'Betrag', 1, 1e11),
+    amount,
     text(b.description, 'Beschreibung', { required: true, max: 300 }),
     text(b.note, 'Notiz'),
     invoiceId,
-    b.credit_customer_id ? creditCustomer(b.credit_customer_id) : null,
+    creditId,
+    creditAmount,
   ];
 }
 
@@ -48,7 +53,7 @@ router.get('/entries', (_req, res) => {
   );
   const rows = db.prepare(`
     SELECT e.id, e.type, e.date, e.amount, e.description, e.note, e.invoice_id, i.number AS invoice_number,
-      e.credit_customer_id, c.name AS credit_customer_name
+      e.credit_customer_id, e.credit_amount, c.name AS credit_customer_name
     FROM entries e LEFT JOIN invoices i ON i.id = e.invoice_id LEFT JOIN customers c ON c.id = e.credit_customer_id
     WHERE e.deleted_at IS NULL ORDER BY e.date DESC, e.created_at DESC`).all();
   res.json(rows.map((e) => ({ ...e, attachments: attachments.get(e.id) ?? [] })));
@@ -57,13 +62,13 @@ router.get('/entries', (_req, res) => {
 router.post('/entries', wrap((req, res) => {
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
-  db.prepare(`INSERT INTO entries (type, date, amount, description, note, invoice_id, credit_customer_id, id, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(...parseEntry(req.body), id, now, now);
+  db.prepare(`INSERT INTO entries (type, date, amount, description, note, invoice_id, credit_customer_id, credit_amount, id, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(...parseEntry(req.body), id, now, now);
   res.status(201).json({ id });
 }));
 
 router.put('/entries/:id', wrap((req, res) => {
-  change(req.params.id, `UPDATE entries SET type = ?, date = ?, amount = ?, description = ?, note = ?, invoice_id = ?, credit_customer_id = ?, updated_at = ?
+  change(req.params.id, `UPDATE entries SET type = ?, date = ?, amount = ?, description = ?, note = ?, invoice_id = ?, credit_customer_id = ?, credit_amount = ?, updated_at = ?
     WHERE id = ? AND deleted_at IS NULL`, ...parseEntry(req.body), new Date().toISOString());
   res.json({ ok: true });
 }));
