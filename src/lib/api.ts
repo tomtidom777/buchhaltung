@@ -16,6 +16,8 @@ export interface Invoice {
   net: number; vat: number; gross: number; paid: number; imported: number;
   /** Gesetzt, wenn die stornierte Rechnung aus der Ansicht gelöscht wurde */
   hidden_at: string | null;
+  /** Gesetzt, wenn die Rechnung von Hand als bezahlt markiert wurde */
+  paid_at: string | null;
 }
 export interface Settings {
   company_name: string; address: string; email: string; phone: string; website: string; tax_number: string;

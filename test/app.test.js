@@ -131,6 +131,35 @@ test('Datenbank der Vorversion wird umgestellt', async () => {
   assert.deepEqual(rows, [{ contact: 'Eva', address: 'Weg 1\n12345 Ort', phone: '' }, { contact: '', address: 'Weg 2', phone: '' }]);
 });
 
+test('Umstellung nimmt nur automatisch gebuchte Rechnungen aus den Buchungen', async () => {
+  const dir = path.join(dataDir, 'trennen');
+  const start = async () => {
+    const run = spawn(process.execPath, ['-e', "import('./server/db.js')"], { env: { ...process.env, DATA_DIR: dir, ADMIN_PASSWORD: password }, stdio: 'inherit' });
+    assert.equal(await new Promise((resolve) => run.on('exit', resolve)), 0);
+  };
+  await start();
+  const db = new DatabaseSync(path.join(dir, 'buchhaltung.db'));
+  const invoice = (id, imported) => db.prepare("INSERT INTO invoices (id, status, number, customer_name, date, due_date, items, gross, imported, created_at) VALUES (?, 'final', ?, 'Firma', '2026-01-01', '2026-01-15', '[]', 100, ?, 't1')").run(id, id, imported);
+  invoice('import', 1);
+  invoice('eigene', 0);
+  const entry = (id, description, invoiceId, created, updated = created, note = '', type = 'in') => db.prepare('INSERT INTO entries (id, type, date, amount, description, note, invoice_id, created_at, updated_at) VALUES (?, ?, \'2026-01-01\', 100, ?, ?, ?, ?, ?)').run(id, type, description, note, invoiceId, created, updated);
+  const file = (id) => db.prepare("INSERT INTO attachments (id, entry_id, name, mime, size, file, created_at) VALUES (?, ?, 'r.pdf', 'application/pdf', 1, ?, '')").run(id, id, id);
+  entry('auto-import', 'Rechnung import, Firma', 'import', 't1');
+  entry('auto-pdf', 'Rechnung RE-1, Firma', null, 't2'); file('auto-pdf');
+  entry('spaeter-gebucht', 'Rechnung import, Firma', 'import', 't3');
+  entry('eigene-zahlung', 'Rechnung eigene, Firma', 'eigene', 't1');
+  entry('geaendert', 'Rechnung RE-2, Firma', null, 't2', 't4'); file('geaendert');
+  entry('ohne-pdf', 'Rechnung RE-3, Firma', null, 't2');
+  entry('ausgabe', 'Rechnung RE-4, Firma', null, 't2', 't2', '', 'out'); file('ausgabe');
+  db.exec('PRAGMA user_version = 4');
+  db.close();
+  await start();
+  const after = new DatabaseSync(path.join(dir, 'buchhaltung.db'));
+  assert.deepEqual(after.prepare('SELECT id FROM entries WHERE deleted_at IS NOT NULL ORDER BY id').all().map((e) => e.id), ['auto-import', 'auto-pdf']);
+  assert.deepEqual(after.prepare('SELECT id FROM invoices WHERE paid_at IS NOT NULL').all().map((i) => i.id), ['import'], 'bleibt als bezahlt erkennbar');
+  after.close();
+});
+
 test('Ohne Login kommt niemand an Daten', async () => {
   for (const url of ['/entries', '/invoices', '/customers', '/credit-uses', '/settings', '/export/backup.zip', '/export/buchungen.csv', '/export/uebersicht.pdf?from=2026-01-01&to=2026-12-31', '/attachments/x', '/invoices/x/pdf', '/invoices/x/vorschau.png']) {
     assert.equal((await call('GET', url)).status, 401, url);
@@ -202,6 +231,12 @@ test('Rechnung: Entwurf, Abschluss, Zahlung, Storno', async () => {
   let invoice = await find();
   assert.deepEqual([invoice.number, invoice.net, invoice.vat, invoice.gross], ['RE-2026-0001', 20000, 3800, 23800]);
 
+  const booked = (await call('GET', '/entries')).body.length;
+  assert.equal((await call('POST', `/invoices/${id}/paid`)).status, 200);
+  assert.equal((await find()).paid, 23800);
+  assert.equal((await call('GET', '/entries')).body.length, booked, 'Markieren bucht nichts');
+  await call('POST', `/invoices/${id}/unpaid`);
+  assert.equal((await find()).paid, 0);
   await call('POST', '/entries', { type: 'in', date: '2026-12-16', amount: 23800, description: 'Zahlung', invoice_id: id });
   assert.equal((await find()).paid, 23800);
   assert.equal((await call('POST', `/invoices/${id}/hide`)).status, 409, 'nur stornierte lassen sich ausblenden');

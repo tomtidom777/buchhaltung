@@ -6,7 +6,6 @@ import { formatDate, formatEuro, isoToday, numberToInput } from '../lib/money';
 import { Empty, ErrorText, Facts, Modal, UploadButton } from './ui';
 import ImportForm from './ImportForm';
 import InvoiceForm from './InvoiceForm';
-import EntryForm, { type EntryDraft } from './EntryForm';
 
 export function statusOf(i: Invoice): [string, string] {
   if (i.status === 'draft') return ['Entwurf', 'text-stone-400'];
@@ -25,15 +24,9 @@ export default function Invoices(props: PageProps) {
   const shown = invoices.filter((i) => isCancelled(i) === showCancelled);
   const [form, setForm] = useState<Invoice | 'new' | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [payment, setPayment] = useState<EntryDraft | null>(null);
   const [uploads, setUploads] = useState<{ files: File[]; index: number } | null>(null);
   const selected = invoices.find((i) => i.id === selectedId);
   const open = invoices.reduce((s, i) => (i.kind === 'invoice' && i.status === 'final' ? s + Math.max(i.gross - i.paid, 0) : s), 0);
-
-  const pay = (i: Invoice) => {
-    setSelectedId(null);
-    setPayment({ type: 'in', amount: i.gross - i.paid, invoice_id: i.id, description: `Rechnung ${i.number}, ${i.customer_name}` });
-  };
 
   return (
     <>
@@ -101,13 +94,12 @@ export default function Invoices(props: PageProps) {
           }}
         />
       )}
-      {selected && <InvoiceDetail {...props} invoice={selected} onClose={() => setSelectedId(null)} onPay={() => pay(selected)} onEdit={() => { setForm(selected); setSelectedId(null); }} />}
-      {payment && <EntryForm {...props} initial={payment} onClose={() => setPayment(null)} />}
+      {selected && <InvoiceDetail {...props} invoice={selected} onClose={() => setSelectedId(null)} onEdit={() => { setForm(selected); setSelectedId(null); }} />}
     </>
   );
 }
 
-function InvoiceDetail({ data, invoice: i, reload, notify, onClose, onPay, onEdit }: PageProps & { invoice: Invoice; onClose: () => void; onPay: () => void; onEdit: () => void }) {
+function InvoiceDetail({ data, invoice: i, reload, notify, onClose, onEdit }: PageProps & { invoice: Invoice; onClose: () => void; onEdit: () => void }) {
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -130,6 +122,19 @@ function InvoiceDetail({ data, invoice: i, reload, notify, onClose, onPay, onEdi
       setError(errorText(err));
       setBusy(false);
     }
+  };
+
+  const markPaid = async (paid: boolean) => {
+    setBusy(true);
+    setError('');
+    try {
+      await api('POST', `/invoices/${i.id}/${paid ? 'paid' : 'unpaid'}`);
+      await reload();
+      notify({ text: paid ? 'Als bezahlt markiert.' : 'Als offen markiert.' });
+    } catch (err) {
+      setError(errorText(err));
+    }
+    setBusy(false);
   };
 
   const hide = async () => {
@@ -180,7 +185,8 @@ function InvoiceDetail({ data, invoice: i, reload, notify, onClose, onPay, onEdi
         <a className="btn-secondary" href={pdfUrl(i.id)} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" />PDF öffnen</a>
         <a className="btn-secondary" href={pdfUrl(i.id, true)}><Download className="h-4 w-4" />Herunterladen</a>
         {draft && <button className="btn-primary col-span-2" onClick={onEdit}><Pencil className="h-4 w-4" />Bearbeiten</button>}
-        {active && i.paid < i.gross && <button className="btn-primary col-span-2" onClick={onPay}>Zahlung buchen</button>}
+        {active && i.paid < i.gross && <button className="btn-primary col-span-2" disabled={busy} onClick={() => markPaid(true)}>Als bezahlt markieren</button>}
+        {active && i.paid_at && <button className="btn-secondary col-span-2" disabled={busy} onClick={() => markPaid(false)}>Doch noch offen</button>}
       </div>
       <div className="mt-4 space-y-3">
         <ErrorText>{error}</ErrorText>
@@ -202,7 +208,7 @@ function InvoiceDetail({ data, invoice: i, reload, notify, onClose, onPay, onEdi
           <div className="rounded-lg border border-white/10 p-4 text-sm">
             <p className="mb-3 text-stone-300">
               Es wird eine Stornorechnung mit eigener Nummer erstellt. Das lässt sich nicht zurücknehmen.
-              {i.paid > 0 && ' Die gebuchte Zahlung bleibt stehen.'}
+              {payments.length > 0 && ' Die gebuchte Zahlung bleibt stehen.'}
             </p>
             <div className="flex gap-3">
               <button className="btn-secondary flex-1" onClick={() => setConfirming(false)}>Abbrechen</button>

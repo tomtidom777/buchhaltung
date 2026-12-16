@@ -61,6 +61,8 @@ CREATE TABLE IF NOT EXISTS invoices (
   imported INTEGER NOT NULL DEFAULT 0,
   -- Stornierte Rechnungen lassen sich aus der Ansicht löschen, Nummer und PDF bleiben aufbewahrt
   hidden_at TEXT,
+  -- Von Hand als bezahlt markiert, ohne dass es eine Buchung gibt
+  paid_at TEXT,
   created_at TEXT NOT NULL,
   finalized_at TEXT
 );

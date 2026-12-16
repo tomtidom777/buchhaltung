@@ -53,7 +53,7 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
   const suggestion = (value: string) => {
     const invoice = invoices.find((i) => i.id === value);
     return {
-      amount: invoice && invoice.gross > invoice.paid ? centsToInput(invoice.gross - invoice.paid) : '',
+      amount: invoice ? centsToInput(invoice.gross > invoice.paid ? invoice.gross - invoice.paid : invoice.gross) : '',
       description: invoice ? `Rechnung ${invoice.number}, ${invoice.customer_name}` : '',
     };
   };

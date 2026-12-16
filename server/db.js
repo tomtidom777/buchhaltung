@@ -50,6 +50,29 @@ if (version < 4) {
   if (!columns.includes('hidden_at')) db.exec('ALTER TABLE invoices ADD COLUMN hidden_at TEXT');
   db.exec('PRAGMA user_version = 4');
 }
+if (version < 5) {
+  const columns = db.prepare('PRAGMA table_info(invoices)').all().map((c) => c.name);
+  if (!columns.includes('paid_at')) db.exec('ALTER TABLE invoices ADD COLUMN paid_at TEXT');
+  // Rechnungen und Buchungen sind getrennt: Was frühere Versionen aus Rechnungen gebucht haben, kommt heraus.
+  // Die Einträge werden nur als gelöscht markiert, selbst eingetragene Buchungen bleiben.
+  transaction(() => {
+    const now = new Date().toISOString();
+    const remove = db.prepare('UPDATE entries SET deleted_at = ? WHERE id = ?');
+    // Beim Übernehmen einer Rechnung mitgebucht: beide haben denselben Zeitstempel.
+    const imported = db.prepare(`SELECT e.id, e.invoice_id FROM entries e JOIN invoices i ON i.id = e.invoice_id
+      WHERE e.deleted_at IS NULL AND e.credit_customer_id IS NULL AND i.imported = 1 AND e.created_at = i.created_at`).all();
+    for (const entry of imported) {
+      remove.run(now, entry.id);
+      db.prepare('UPDATE invoices SET paid_at = ? WHERE id = ?').run(now, entry.invoice_id);
+    }
+    // Aus einer hochgeladenen Rechnungs-PDF ausgefüllt und nie geändert.
+    const scanned = db.prepare(`SELECT e.id FROM entries e WHERE e.deleted_at IS NULL AND e.type = 'in' AND e.invoice_id IS NULL AND e.credit_customer_id IS NULL
+      AND e.note = '' AND e.updated_at = e.created_at AND e.description LIKE 'Rechnung %, %'
+      AND EXISTS (SELECT 1 FROM attachments a WHERE a.entry_id = e.id AND a.deleted_at IS NULL AND a.mime = 'application/pdf')`).all();
+    for (const entry of scanned) remove.run(now, entry.id);
+    db.exec('PRAGMA user_version = 5');
+  });
+}
 
 export function transaction(fn) {
   db.exec('BEGIN IMMEDIATE');

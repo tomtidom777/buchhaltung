@@ -66,7 +66,7 @@ router.get('/invoices', (_req, res) => {
     FROM invoices i ORDER BY i.status = 'draft' DESC, i.date DESC, i.finalized_at DESC, i.created_at DESC`).all();
   res.json(rows.map((r) => {
     const { pdf_file, ...invoice } = hydrate(r, settings);
-    return invoice;
+    return { ...invoice, paid: invoice.paid_at ? Math.max(invoice.paid, invoice.gross) : invoice.paid };
   }));
 });
 
@@ -104,6 +104,15 @@ const setHidden = (hiddenAt) => wrap((req, res) => {
 });
 router.post('/invoices/:id/hide', setHidden(() => new Date().toISOString()));
 router.post('/invoices/:id/show', setHidden(() => null));
+
+/** Merkt nur an der Rechnung, ob sie bezahlt ist. Eine Buchung entsteht dabei nicht. */
+const setPaid = (paidAt) => wrap((req, res) => {
+  const { changes } = db.prepare("UPDATE invoices SET paid_at = ? WHERE id = ? AND kind = 'invoice' AND status = 'final'").run(paidAt(), req.params.id);
+  if (!changes) throw new HttpError(409, 'Nur offene oder bezahlte Rechnungen können markiert werden.');
+  res.json({ ok: true });
+});
+router.post('/invoices/:id/paid', setPaid(() => new Date().toISOString()));
+router.post('/invoices/:id/unpaid', setPaid(() => null));
 
 // Abschließen läuft strikt nacheinander, damit keine Nummer doppelt oder übersprungen wird.
 let queue = Promise.resolve();
