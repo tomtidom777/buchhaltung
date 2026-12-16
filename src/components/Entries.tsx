@@ -4,7 +4,7 @@ import type { PageProps } from '../App';
 import type { Entry } from '../lib/api';
 import { creditBalance, formatDate, formatEuro, sumOf } from '../lib/money';
 import { Empty, RECEIPT_TYPES, UploadButton } from './ui';
-import Scanner, { ScanButton } from './Scanner';
+import Scanner, { canScan, ScanButton } from './Scanner';
 import Credits from './Credits';
 import ImportForm from './ImportForm';
 import EntryDetail from './EntryDetail';
@@ -63,9 +63,9 @@ export default function Entries(props: PageProps) {
       </section>
 
       <div className="mb-5 grid grid-cols-2 gap-3 sm:flex">
-        <ScanButton className="btn-primary" label="Beleg scannen" onFiles={setPhotos} />
-        <UploadButton accept={RECEIPT_TYPES} className="btn-secondary" onFiles={(files) => setReceipts({ files, index: 0 })}>
-          <Upload className="h-4 w-4" />Hochladen
+        {canScan && <ScanButton className="btn-primary" label="Beleg scannen" onFiles={setPhotos} />}
+        <UploadButton accept={RECEIPT_TYPES} className={canScan ? 'btn-secondary' : 'btn-primary col-span-2'} onFiles={(files) => setReceipts({ files, index: 0 })}>
+          <Upload className="h-4 w-4" />{canScan ? 'Hochladen' : 'Beleg hochladen'}
         </UploadButton>
         <button className="btn-secondary" onClick={() => setEditing({ type: 'in' })}><Plus className="h-4 w-4" />Einnahme</button>
         <button className="btn-secondary" onClick={() => setEditing({ type: 'out' })}><Plus className="h-4 w-4" />Ausgabe</button>
@@ -99,7 +99,7 @@ export default function Entries(props: PageProps) {
         </div>
       )}
 
-      {entries.length === 0 && <Empty>Noch keine Buchungen. Scanne oben einen Beleg, lade eine Datei hoch oder trag eine Einnahme oder Ausgabe selbst ein.</Empty>}
+      {entries.length === 0 && <Empty>Noch keine Buchungen. {canScan ? 'Scanne oben einen Beleg, lade eine Datei hoch' : 'Lade oben einen Beleg hoch'} oder trag eine Einnahme oder Ausgabe selbst ein.</Empty>}
       {entries.length > 0 && shown.length === 0 && <Empty>Keine Buchung passt zu dieser Auswahl.</Empty>}
       {shown.length > 0 && (
         <ul className="divide-y divide-white/5 border-y border-white/5">

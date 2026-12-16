@@ -3,7 +3,7 @@ import { FileText, Trash2, Upload, X } from 'lucide-react';
 import type { PageProps } from '../App';
 import { api, errorText, scanFile, type Attachment, type Entry, type Invoice, type ScannedEntry } from '../lib/api';
 import { centsToInput, formatDate, formatEuro, isoToday, parseCents } from '../lib/money';
-import Scanner, { ScanButton } from './Scanner';
+import Scanner, { canScan, ScanButton } from './Scanner';
 import { ErrorText, Field, InvoicePreview, Modal, RECEIPT_TYPES, ScanStatus, scanError, UploadButton, useObjectUrl } from './ui';
 
 const NEW_CUSTOMER = 'new';
@@ -232,8 +232,8 @@ export default function EntryForm({ data, reload, notify, initial, file, positio
               {files.map((f, i) => <FileRow key={`${f.name}-${i}`} name={f.name} onRemove={() => setFiles(files.filter((x) => x !== f))} />)}
             </ul>
             <div className="mt-1.5 grid grid-cols-2 gap-3">
-              <ScanButton className="btn-secondary border-dashed" onFiles={setPhotos} />
-              <UploadButton accept={RECEIPT_TYPES} className="btn-secondary border-dashed" onFiles={addFiles}><Upload className="h-4 w-4" />Datei wählen</UploadButton>
+              {canScan && <ScanButton className="btn-secondary border-dashed" onFiles={setPhotos} />}
+              <UploadButton accept={RECEIPT_TYPES} className={`btn-secondary border-dashed ${canScan ? '' : 'col-span-2'}`} onFiles={addFiles}><Upload className="h-4 w-4" />Datei wählen</UploadButton>
               {type === 'in' && (
                 <button type="button" className="btn-secondary col-span-2 border-dashed" onClick={() => setChoosing(true)}><FileText className="h-4 w-4" />{chosen ? 'Andere Rechnung auswählen' : 'Aus Rechnungen auswählen'}</button>
               )}

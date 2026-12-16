@@ -12,7 +12,10 @@ const PREVIEW = 400;
 interface Photo { file: File; width: number; height: number; corners: Corners; found: boolean; clean: boolean }
 interface Page extends Photo { id: number; jpeg: Blob; size: { width: number; height: number } }
 
-/** Öffnet auf dem Handy direkt die Kamera, am PC die Dateiauswahl. */
+/** Scannen gibt es nur auf Handy und Tablet. Am PC wäre es dasselbe wie eine Datei auszuwählen. */
+export const canScan = window.matchMedia('(pointer: coarse)').matches;
+
+/** Öffnet auf dem Handy direkt die Kamera. */
 export function ScanButton({ className, onFiles, label = 'Scannen' }: { className: string; onFiles: (files: File[]) => void; label?: string }) {
   return <UploadButton accept={PHOTO_TYPES} camera className={className} onFiles={onFiles}><Camera className="h-4 w-4" />{label}</UploadButton>;
 }
